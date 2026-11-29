@@ -2069,6 +2069,7 @@ async function mountBolag(sym) {
   const params = new URLSearchParams(location.search);
   let active = tabs.some((t) => t[0] === params.get('flik')) ? params.get('flik') : 'oversikt';
   el.innerHTML = bHead(s, tabs, active);
+  mobileChrome('sok', ovName(s.sym) || s.namn);
   // (bHeadDay och bSticky startas när ctx finns)
 
   // Data hämtas en gång per sidvisning och delas mellan flikarna
