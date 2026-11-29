@@ -1412,15 +1412,17 @@ function viewNyheter() {
   const tabs = NW_TABS.filter(([k]) => k !== 'mina' || newsMine());
   return `
   ${topbar([['Översikt', '/oversikt'], ['Nyheter', '/nyheter']])}
-  <div class="nw">
-    <div class="stack" style="gap:6px">
-      <span class="eyebrow" id="news-status">Hämtar nyheter …</span>
-      <h1 class="title">Nyheter</h1>
+  <div class="nw nx">
+    <div class="nx-head">
+      <div class="stack" style="gap:4px"><h1 class="title">${EN ? 'News' : 'Nyheter'}</h1><span class="eyebrow" id="news-status">${EN ? 'Fetching news …' : 'Hämtar nyheter …'}</span></div>
+      <div class="ut-pills nw-tabs" role="tablist" aria-label="Nyheter">${tabs.map(([k, t]) => `<button type="button" role="tab" data-region="${k}">${esc(t)}</button>`).join('')}</div>
     </div>
-    <div class="ut-pills nw-tabs" role="tablist" aria-label="Nyheter">${tabs.map(([k, t]) => `<button type="button" role="tab" data-region="${k}">${esc(t)}</button>`).join('')}</div>
     <div class="nw-sub" id="nw-sub"></div>
-    <div id="nw-lead"></div>
-    <section aria-label="Nyhetslista" id="newslist">${loading('Hämtar nyheter …')}</section>
+    <div class="nx-top" id="nx-top">
+      <div class="nx-l"><div id="nw-lead"></div><section class="b-card nx-vik" id="nx-vik" hidden></section></div>
+      <div class="nx-r"><section class="nx-ai" id="nx-ai" hidden aria-live="polite"></section><div class="nx-side" id="nx-side"></div></div>
+    </div>
+    <section aria-label="${EN ? 'News list' : 'Nyhetslista'}" id="newslist" class="nx-grid">${loading(EN ? 'Fetching news …' : 'Hämtar nyheter …')}</section>
     <p class="small faint nw-help" id="news-help"></p>
   </div>
   <div class="nw-back" id="nw-back" hidden></div>
@@ -1481,6 +1483,68 @@ function nwLeadHTML(it, i) {
     <span class="nw-lh" data-noi18n>${esc(it.rubrik)}</span>${it.text ? `<span class="nw-lx" data-noi18n>${esc(it.text)}</span>` : ''}</button>`;
 }
 
+// Nyhetssidan N2: toppnyhet med stor bild, två nyheter vid sidan och bildkort under
+const nxRe = (it) => (it.sym && it.tid && !it.dagOnly ? ` data-rsym="${esc(it.sym)}" data-rtid="${esc(it.tid)}"` : '');
+const nxNy = (it) => (it.tid && Date.now() - Date.parse(it.tid) < 3600e3 ? `<span class="nx-ny">${EN ? 'NEW' : 'NY'}</span>` : '');
+const nxMeta = (it) => `<span class="nw-meta">${nxNy(it)}${it.bolag ? `<b data-noi18n>${esc(it.bolag)}</b>` : ''}<span class="faint num">${esc(nwWhen(it))} · ${esc(it.kalla || '')}</span><span class="nw-re"></span>${nwChip(it)}</span>`;
+function nxLead(it, i) {
+  return `<button type="button" class="nx-lead b-card" data-nw="${i}"${nxRe(it)}>${nwThumb(it, true)}<span class="nx-lb">${nxMeta(it)}<span class="nx-lh" data-noi18n>${esc(it.rubrik)}</span>${it.text ? `<span class="nx-lx" data-noi18n>${esc(it.text)}</span>` : ''}</span></button>`;
+}
+function nxSideCard(it, i) {
+  return `<button type="button" class="nx-sc b-card" data-nw="${i}"${nxRe(it)}>${nwThumb(it)}<span class="nx-cb">${nxMeta(it)}<span class="nx-ch" data-noi18n>${esc(it.rubrik)}</span></span></button>`;
+}
+function nxCard(it, i) {
+  return `<button type="button" class="nx-card b-card" data-nw="${i}"${nxRe(it)}>${nwThumb(it)}<span class="nx-cb">${nxMeta(it)}<span class="nx-ch" data-noi18n>${esc(it.rubrik)}</span></span></button>`;
+}
+// Viktigt om andra aktier: rapporter, kurspåverkande meddelanden, affärer och prognoser i bolag man inte äger, viktigast först
+const NX_TYP = { prognos: [EN ? 'Forecast' : 'Prognos', 'var(--down)'], rapport: [EN ? 'Report' : 'Rapport', '#60A5FA'], kurs: [EN ? 'Price-sensitive' : 'Kurspåverkande', '#FF7A33'], affar: [EN ? 'Deal' : 'Affär', '#A78BFA'], utd: [EN ? 'Dividend' : 'Utdelning', 'var(--up)'], ledning: [EN ? 'Management' : 'Ledning', '#A78BFA'] };
+function nxVik(list) {
+  const { port, all } = mySyms(); const own = new Set(port); const watch = new Set(all); const since = Date.now() - 48 * 3600e3; const c = [];
+  list.forEach((it, i) => {
+    if (!it.sym || own.has(it.sym) || !it.tid || Date.parse(it.tid) < since) return;
+    let typ = null; let w = 0; const txt = `${it.rubrik || ''} ${it.kat || ''}`;
+    if (/vinstvarning|profit warning|sänker (sin |sina )?(prognos|utsikter)|cuts? (its )?(guidance|forecast|outlook)/i.test(txt)) { typ = 'prognos'; w = 5; }
+    else if (it.k === 'md') { const g = it.g[0]; if (g === 'rapport') { typ = 'rapport'; w = 4; } else if (g === 'insider') { typ = 'kurs'; w = 3.5; } else if (g === 'ledning') { typ = 'ledning'; w = 2; } }
+    else if (it.k === 'nyhet') { const a = it.n?.amne; if (a === 'Rapport') { typ = 'rapport'; w = 4; } else if (a === 'Affär') { typ = 'affar'; w = 3; } else if (a === 'Utdelning') { typ = 'utd'; w = 3; } else if (a === 'Ledning') { typ = 'ledning'; w = 2; } }
+    if (typ) c.push({ it, i, typ, w: w + (watch.has(it.sym) ? 0.5 : 0) });
+  });
+  c.sort((a, b) => b.w - a.w || String(b.it.tid).localeCompare(String(a.it.tid)));
+  const seen = new Set(); return c.filter((x) => { if (seen.has(x.it.sym)) return false; seen.add(x.it.sym); return true; }).slice(0, 5);
+}
+function nxVikHTML(rows) {
+  const watch = new Set(mySyms().all);
+  return `<div class="b-ch"><h2 class="b-lbl">${EN ? 'Important in other stocks' : 'Viktigt om andra aktier'}</h2><span class="small muted">${EN ? 'most important first, last 48 hours' : 'viktigast först, senaste 48 timmarna'}</span></div>`
+    + rows.map(({ it, i, typ }) => { const [t, c] = NX_TYP[typ]; return `<button type="button" class="nx-vr" data-nw="${i}"${nxRe(it)}><span class="nx-typ" style="--c:${c}">${esc(t)}</span><span class="nx-vt"><span><b data-noi18n>${esc(ovName(it.sym))}</b>${watch.has(it.sym) ? `<span class="muted"> · ${EN ? 'watched' : 'bevakar'}</span>` : ''}</span><span class="small muted" data-noi18n>${esc(it.rubrik)}</span></span><span class="small faint num nx-vw">${esc(nwWhen(it))}</span></button>`; }).join('');
+}
+// AI-rutan: en kort sammanfattning per aktie man äger. Utan köp: dagens viktigaste på börsen.
+let NX_AI = null;
+async function nxAi() {
+  const box = $('#nx-ai'); if (!box) return;
+  await accCfg(); if (!ACC.ai || !$('#nx-ai')) { box.hidden = true; return; }
+  const note = `<p class="nx-fine">${EN ? 'Summarised by AI from the news. AI can make mistakes, so read the source before drawing conclusions. This is not buy or sell advice.' : 'Sammanfattat av AI utifrån nyheterna. AI kan göra fel, så läs källan innan du drar slutsatser. Det här är inga köp- eller säljråd.'}</p>`;
+  const tag = `<span class="nx-aitag">✦ ${EN ? 'AI summary' : 'AI-sammanfattning'}</span>`;
+  const port = getPort();
+  if (port.length) {
+    const qty = {}; for (const b of port) qty[b.sym] = (qty[b.sym] || 0) + (b.antal || 0);
+    const syms = Object.keys(qty); const q = await getQuotes(syms).catch(() => ({})); if (!$('#nx-ai')) return;
+    const top = syms.sort((a, b) => (qty[b] * (q[b]?.kurs || 0)) - (qty[a] * (q[a]?.kurs || 0))).slice(0, 5);
+    box.innerHTML = `<div class="b-ch">${tag}<h2 class="b-lbl">${EN ? 'Your stocks' : 'Dina aktier'}</h2></div>${top.map((s) => `<div class="nx-ar" data-nxai="${esc(s)}"><a href="/bolag/${encodeURIComponent(s)}" data-link class="nx-an"><b data-noi18n>${esc(ovName(s))}</b>${q[s]?.d1 != null ? `<span class="num ${tone(q[s].d1)}">${pct(q[s].d1)} ${tradedToday(q[s].tid) ? (EN ? 'today' : 'i dag') : ''}</span>` : ''}</a><div class="nx-at">${loading(EN ? 'AI is reading the news …' : 'AI läser nyheterna …')}</div></div>`).join('')}${note}`;
+    box.hidden = false;
+    await Promise.all(top.map(async (s) => {
+      const d = await api(`/api/summary?s=${encodeURIComponent(s)}&namn=${encodeURIComponent(ovName(s))}${EN ? '&lang=en' : ''}`, 60 * 60e3).catch(() => null);
+      const el = document.querySelector(`[data-nxai="${CSS.escape(s)}"] .nx-at`); if (!el) return;
+      el.innerHTML = d?.punkter?.length ? `<p data-noi18n>${d.punkter.slice(0, 2).map(esc).join(' ')}</p><span class="small faint">${EN ? `From ${d.antalNyheter} headlines` : `Från ${d.antalNyheter} rubriker`}</span>`
+        : `<p class="muted">${d?.saknas === 'no_news' ? (EN ? 'No news in the last two weeks.' : 'Inga nyheter de senaste två veckorna.') : (EN ? 'The summary could not be made right now.' : 'Sammanfattningen kunde inte göras just nu.')}</p>`;
+    }));
+  } else {
+    box.innerHTML = `<div class="b-ch">${tag}<h2 class="b-lbl">${EN ? 'Most important today' : 'Dagens viktigaste'}</h2></div><div class="nx-at">${loading(EN ? 'AI is reading the news …' : 'AI läser nyheterna …')}</div>${note}`; box.hidden = false;
+    const d = await api(`/api/summary?dagens=1${EN ? '&lang=en' : ''}`, 30 * 60e3).catch(() => null); if (!$('#nx-ai')) return;
+    if (!d?.punkter?.length) { box.hidden = true; return; }
+    box.querySelector('.nx-at').outerHTML = d.punkter.map((x) => `<div class="nx-ar nx-ar1"><b data-noi18n>${esc(x.rubrik)}</b><p data-noi18n>${esc(x.varfor)}</p><span class="small faint">${x.kallor.map((k) => { const u = safeUrl(k.lank); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(k.kalla)}</a>` : esc(k.kalla); }).join(' · ')}</span></div>`).join('');
+  }
+  NX_AI = true;
+}
+
 // Panelen: allt om en nyhet
 async function nwOpen(it, back) {
   const p = $('#nw-panel'); if (!p) return;
@@ -1535,6 +1599,7 @@ function mountNyheter() {
   const q = new URLSearchParams(location.search);
   const tabs = NW_TABS.map((t) => t[0]).filter((k) => k !== 'mina' || newsMine());
   let region = q.get('flik') === 'meddelanden' ? 'md' : tabs.includes(q.get('flik')) ? q.get('flik') : 'allt';
+  NX_AI = null;
   let mk = 'se'; let mdFilt = 'viktiga'; let items = []; let shown = 30; let hamtad = null; let leadIdx = -1;
   const sel = () => document.querySelectorAll('[data-region]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.region === region)));
   sel();
@@ -1571,11 +1636,23 @@ function mountNyheter() {
     $('#news-help').textContent = HELP[region];
     const list = visible();
     $('#news-status').innerHTML = hamtad ? `${list.length.toLocaleString(L)} ${list.length === 1 ? (EN ? 'item' : 'nyhet') : (EN ? 'items' : 'nyheter')} · ${liveTag(hamtad)}` : '';
-    // Överst: den senaste nyheten med bild (inte för meddelanden och insyn)
-    leadIdx = region === 'md' || region === 'insyn' ? -1 : list.slice(0, 10).findIndex((it) => it.bild);
-    $('#nw-lead').innerHTML = leadIdx >= 0 ? nwLeadHTML(list[leadIdx], leadIdx) : '';
-    const rest = list.map((it, i) => [it, i]).filter(([, i]) => i !== leadIdx);
-    $('#newslist').innerHTML = rest.length ? `${rest.slice(0, shown).map(([it, i]) => nwRow(it, i)).join('')}${rest.length > shown ? `<div class="nw-more"><button type="button" class="btn ghost" data-nwmore>${EN ? 'Show more' : 'Visa fler'} (${(rest.length - shown).toLocaleString(L)})</button></div>` : ''}` : (leadIdx >= 0 ? '' : `<div class="empty">${region === 'mina' ? (EN ? 'No news about your stocks in the last two weeks.' : 'Inga nyheter om dina aktier de senaste två veckorna.') : (EN ? 'Nothing here right now.' : 'Inget här just nu.')}</div>`);
+    // Överst: toppnyheten med bild och två nyheter vid sidan (inte för meddelanden och insyn)
+    const top = region !== 'md' && region !== 'insyn';
+    leadIdx = top ? list.slice(0, 10).findIndex((it) => it.bild) : -1;
+    let side = [];
+    if (top) { const cand = list.map((it, i) => [it, i]).filter(([, i]) => i !== leadIdx).slice(0, 12); side = [...cand.filter(([it]) => it.bild), ...cand.filter(([it]) => !it.bild)].slice(0, 2).map((x) => x[1]); }
+    $('#nw-lead').innerHTML = leadIdx >= 0 ? nxLead(list[leadIdx], leadIdx) : '';
+    $('#nx-side').innerHTML = side.map((i) => nxSideCard(list[i], i)).join('');
+    const vik = region === 'allt' ? nxVik(list) : [];
+    $('#nx-vik').hidden = !vik.length; $('#nx-vik').innerHTML = vik.length ? nxVikHTML(vik) : '';
+    const aiOn = region === 'allt' || region === 'mina';
+    if (aiOn && NX_AI === null) { NX_AI = false; nxAi().catch(() => { const b = $('#nx-ai'); if (b) b.hidden = true; }); }
+    else if ($('#nx-ai') && NX_AI) $('#nx-ai').hidden = !aiOn;
+    if (!aiOn && $('#nx-ai')) $('#nx-ai').hidden = true;
+    $('#nx-top').hidden = !(leadIdx >= 0 || side.length || vik.length || aiOn);
+    const used = new Set([leadIdx, ...side]);
+    const rest = list.map((it, i) => [it, i]).filter(([, i]) => !used.has(i));
+    $('#newslist').innerHTML = rest.length ? `${rest.slice(0, shown).map(([it, i]) => nxCard(it, i)).join('')}${rest.length > shown ? `<div class="nw-more"><button type="button" class="btn ghost" data-nwmore>${EN ? 'Show more' : 'Visa fler'} (${(rest.length - shown).toLocaleString(L)})</button></div>` : ''}` : (leadIdx >= 0 || side.length ? '' : `<div class="empty">${EN ? 'Nothing here right now.' : 'Inget här just nu.'}</div>`);
     watch();
   };
   const fail = (txt) => { $('#nw-lead').innerHTML = ''; $('#newslist').innerHTML = `<div class="empty">${esc(txt)}</div>`; $('#news-status').textContent = ''; };
@@ -1584,7 +1661,7 @@ function mountNyheter() {
   const markOwn = (list) => { const own = new Set(mySyms().port); for (const it of list) if (it.sym && own.has(it.sym)) it.agd = true; return list; };
   const load = async () => {
     const r = region; const m = mk;
-    nwClose(); shown = 30; $('#nw-lead').innerHTML = ''; $('#nw-sub').innerHTML = subHTML(); $('#newslist').innerHTML = loading(EN ? 'Fetching news …' : 'Hämtar nyheter …');
+    nwClose(); shown = 30; $('#nw-lead').innerHTML = ''; $('#nx-side').innerHTML = ''; $('#nx-vik').hidden = true; $('#nw-sub').innerHTML = subHTML(); $('#newslist').innerHTML = loading(EN ? 'Fetching news …' : 'Hämtar nyheter …');
     let list = null; let t = null; let err = null;
     if (r === 'allt') {
       const [w, s, md] = await Promise.all([getNews('world').catch(() => null), getNews('se').catch(() => null), mdItems('se').catch(() => null)]);
@@ -1614,6 +1691,7 @@ function mountNyheter() {
   $('#nw-sub').addEventListener('click', (e) => { const mm = e.target.closest('[data-mdm]'); if (mm && mm.dataset.mdm !== mk) { mk = mm.dataset.mdm; load(); return; } const f = e.target.closest('[data-mdf]'); if (f) { mdFilt = f.dataset.mdf; shown = 30; draw(); } });
   const openFrom = (e) => { const b = e.target.closest('[data-nw]'); if (!b) return false; const it = visible()[Number(b.dataset.nw)]; if (it) { nwOpen(it); } return true; };
   $('#nw-lead').addEventListener('click', openFrom);
+  $('#nx-side').addEventListener('click', openFrom); $('#nx-vik').addEventListener('click', openFrom);
   $('#newslist').addEventListener('click', (e) => { if (e.target.closest('[data-nwmore]')) { shown += 40; draw(); return; } openFrom(e); });
   $('#nw-back').addEventListener('click', nwClose);
   $('#nw-panel').addEventListener('click', (e) => { if (e.target.closest('[data-nwclose]')) nwClose(); else if (e.target.closest('a[data-link]')) nwClose(); });

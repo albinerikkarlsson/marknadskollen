@@ -1,5 +1,6 @@
 import { finnhub, cached, fail, cleanSymbol, dayIso } from '../lib/finnhub.mjs';
 import { ySearch, newsFromSearch, yChart } from '../lib/yahoo.mjs';
+import { rssNews } from '../lib/rss.mjs';
 
 // GET /api/news?region=world|se  eller  /api/news?s=AAPL
 // world: Finnhubs allmänna marknadsnyheter. se: nyheter om stora svenska bolag.
@@ -21,6 +22,8 @@ export default async (req) => {
     const to = new Date(); const from = new Date(Date.now() - (one ? 14 : 5) * 864e5);
     let raw = [];
     let err = null;
+    // Tidningarnas egna flöden hämtas samtidigt som resten
+    const rssP = one ? Promise.resolve([]) : rssNews(region).catch(() => []);
     // Finnhubs gratisplan har inga svenska bolag, så Sverige-fliken går direkt till Yahoo
     if (one) {
       const syms = [one];
@@ -30,7 +33,8 @@ export default async (req) => {
         else if (r.status === 'rejected') err = r.reason;
       }
     } else if (region === 'world') {
-      raw = await finnhub('/news', { category: 'general' });
+      raw = await finnhub('/news', { category: 'general' }).catch((e) => { err = e; return []; });
+      if (!Array.isArray(raw)) raw = [];
     }
     if (!raw.length && (one || region === 'se')) {
       const syms = one ? [one] : SE;
@@ -54,6 +58,12 @@ export default async (req) => {
       }
       if (!raw.length) console.warn('[news] Yahoo gav inga nyheter för', syms.join(','));
     }
+    // Tidningarnas flöden: nyheter om de stora svenska bolagen märks med bolaget
+    { const rss = await rssP; const since = Date.now() - 3 * 864e5;
+      for (const n of rss) { if (n.datetime && n.datetime * 1000 < since) continue;
+        if (region === 'se') { const hit = SE.find((s) => { const kw = (SE_NAMN[s] || '').split(' ')[0]; return kw.length >= 3 && new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\&]/g, '\\$&')}`, 'i').test(n.headline) && !(NOT[s]?.test(n.headline)); }); if (hit) n._sym = hit; }
+        raw.push(n); }
+      if (rss.length) err = null; }
     // Gratisplanen nekar nyheter om utländska bolag (403). Det är inget fel, bara tomt.
     if (!raw.length && err?.status === 403) {
       return cached({ region: one ? null : region, items: [], ingenAtkomst: true, hamtad: new Date().toISOString() }, 3600);
@@ -84,7 +94,7 @@ export default async (req) => {
     const n = {}; for (const x of items) if (x.bild) n[x.bild] = (n[x.bild] || 0) + 1;
     for (const x of items) if (x.bild && (n[x.bild] >= 2 || /logo|yahoo_finance_|placeholder|default|\/rz\/stage\//i.test(x.bild))) x.bild = null;
     items.sort((a, z) => String(z.datum).localeCompare(String(a.datum)));
-    return cached({ region: one ? null : region, items: items.slice(0, one ? 30 : 80), hamtad: new Date().toISOString() }, 900);
+    return cached({ region: one ? null : region, items: items.slice(0, one ? 30 : 150), hamtad: new Date().toISOString() }, 900);
   } catch (e) { return fail(e); }
 };
 
