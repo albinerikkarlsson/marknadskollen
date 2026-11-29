@@ -6442,7 +6442,7 @@ const META = {
 };
 function setMeta(r, desc) {
   const d = desc || (META[r.active] || META.oversikt)[EN ? 1 : 0];
-  const url = location.origin + location.pathname;
+  const url = location.origin + (r.active === 'landing' ? '/' : location.pathname); // /start är samma sida som /
   const set = (sel, attr, val) => { let el = document.head.querySelector(sel); if (!el) { el = document.createElement(sel.startsWith('link') ? 'link' : 'meta'); const m = sel.match(/\[(\w+)="([^"]+)"\]/); el.setAttribute(m[1], m[2]); document.head.append(el); } el.setAttribute(attr, val); };
   set('meta[name="description"]', 'content', d);
   set('meta[property="og:description"]', 'content', d);
@@ -6574,7 +6574,7 @@ function render() {
   document.body.classList.toggle('landing', r.active === 'landing');
   applyTheme();
   setMeta(r);
-  document.title = location.pathname === '/' ? (EN ? 'Finanskollen – risk check for Swedish stocks' : 'Finanskollen – riskkoll för svenska aktier') : `${trS(r.title)} · Finanskollen`;
+  document.title = r.active === 'landing' ? (EN ? 'Finanskollen – risk check for Swedish stocks' : 'Finanskollen – riskkoll för svenska aktier') : `${trS(r.title)} · Finanskollen`;
   refreshNav(r.active, r.title);
   const main = $('#main');
   const fresh = main.cloneNode(false); // tar bort gamla lyssnare
