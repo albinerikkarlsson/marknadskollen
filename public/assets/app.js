@@ -269,7 +269,7 @@ const NAV = [
     { id: 'jamfor', href: '/jamfor', label: 'Jämför', icon: 'compare' },
     { id: 'bevakning', href: '/bevakning', label: 'Bevakning', icon: 'star', badge: true }
   ] },
-  { group: 'Konto', items: [{ id: 'konto', href: '/konto', label: 'Logga in', icon: 'user' }, { id: 'om', href: '/om', label: 'Om oss', icon: 'info' }] }
+  { group: 'Konto', items: [{ id: 'konto', href: '/konto', label: 'Logga in', icon: 'user' }, { id: 'start', href: '/start', label: 'Startsidan', icon: 'logo' }, { id: 'om', href: '/om', label: 'Om oss', icon: 'info' }] }
 ];
 
 function sidebar(active) {
@@ -6403,7 +6403,7 @@ function route() {
   // Översikten ligger på /oversikt.
   // Inloggade går direkt till översikten. Alla andra får landningssidan.
   if (path === '/' && ACC.user) { history.replaceState(null, '', '/oversikt' + location.search + location.hash); return route(); }
-  if (path === '/') return { active: 'landing', title: 'Finanskollen', html: viewLanding(), mount: mountLanding };
+  if (path === '/' || path === '/start') return { active: 'landing', title: 'Finanskollen', html: viewLanding(), mount: mountLanding };
   if (path === '/oversikt') return { active: 'oversikt', title: 'Översikt', html: viewOversikt(), mount: mountOversikt };
   if (path === '/sok' && params.get('s')) { history.replaceState(null, '', '/bolag/' + encodeURIComponent(params.get('s'))); return route(); }
   if (path === '/sok') return { active: 'sok', title: 'Bolag', html: viewSok(params), mount: () => mountSok(params) };
@@ -6551,7 +6551,7 @@ function merSheet() {
       <div class="m-row m-lang">${svg('globe', 18)}<span>${EN ? 'Language' : 'Språk'}</span>${langSwitch()}</div>
       <div class="m-row m-lang m-theme">${svg('sun', 18)}<span>${EN ? 'Appearance' : 'Utseende'}</span>${themeSwitch(false)}</div>
       ${canInstall() ? `<button type="button" class="m-row" data-installapp>${svg('plus', 18)}<span>${EN ? 'Install the app' : 'Installera appen'}</span>${svg('chevR', 16)}</button>` : ''}</div>
-    <span class="m-grp">Finanskollen</span><div class="m-list">${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
+    <span class="m-grp">Finanskollen</span><div class="m-list">${row('/start', EN ? 'Start page: what Finanskollen is' : 'Startsidan: vad Finanskollen är', 'logo')}${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
   </div>`;
   document.body.append(el); document.body.classList.add('m-open');
   const close = () => { el.remove(); document.body.classList.remove('m-open'); };

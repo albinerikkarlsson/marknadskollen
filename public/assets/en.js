@@ -260,6 +260,7 @@ const D = {
   'Logga in': 'Log in',
   'Mitt konto': 'My account',
   'Om oss': 'About us',
+  'Startsidan': 'Start page',
   'Huvudmeny': 'Main menu',
   'Trygg börskoll': 'Safer investing',
   'Välkommen tillbaka': 'Welcome back',
