@@ -2785,3 +2785,19 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   .b-grid { gap: 10px; }
   h1 { font-size: 22px; }
 }
+@media (max-width: 760px) {
+  .a2-chart > .n-plot { --h: 100px !important; }
+  .a2-lg, .a2-city { display: none; }
+  .a2-box > b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; }
+  #a2-next > span.small:last-child { display: none; }
+  .a2-mh h2 { font-size: 15px; }
+  .guest-bar { padding: 12px 14px !important; gap: 10px !important; font-size: 13px; }
+  .guest-bar .btn { height: 38px; font-size: 13px; }
+  .inst-banner { padding: 10px 12px !important; gap: 10px !important; }
+  .inst-banner .small { display: none; } .inst-banner img { width: 32px; height: 32px; } .inst-banner b { font-size: 13.5px; }
+}
+@media (max-width: 760px) {
+  .guest-bar > div > span { display: none; }
+  .guest-bar .chips { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .guest-bar .chips .btn { width: 100%; justify-content: center; }
+}

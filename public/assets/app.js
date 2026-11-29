@@ -6804,7 +6804,7 @@ async function mountOversiktA2() {
   $('#a2-say').textContent = a2Say(quotes);
   for (const [id, s] of A2_MK) { const q = quotes[s]; const st = wStatus(a2Mk(id), q);
     const d = document.querySelector(`[data-a2d="${CSS.escape(s)}"]`); if (d) { d.textContent = q?.d1 != null ? pct(q.d1) : (EN ? 'missing' : 'saknas'); d.className = 'num ' + (q?.d1 != null ? tone(q.d1) : 'faint'); }
-    const se = document.querySelector(`[data-a2s="${CSS.escape(s)}"]`); if (se) se.innerHTML = `<i class="a2-dot ${st.open ? 'on' : ''}"></i>${esc(a2Mk(id).city)}, ${st.open ? (EN ? 'open' : 'öppen') : (EN ? 'closed' : 'stängd')}`; }
+    const se = document.querySelector(`[data-a2s="${CSS.escape(s)}"]`); if (se) se.innerHTML = `<i class="a2-dot ${st.open ? 'on' : ''}"></i><span class="a2-city">${esc(a2Mk(id).city)}, </span>${st.open ? (EN ? 'open' : 'öppen') : (EN ? 'closed' : 'stängd')}`; }
   Promise.all(mkSyms.map((s) => api(`/api/chart?s=${encodeURIComponent(s)}&r=1d`, 5 * 60e3).catch(() => null))).then((cs) => mkSyms.forEach((s, i) => {
     const el = document.querySelector(`[data-a2sp="${CSS.escape(s)}"]`); const pts = cs[i]?.punkter || []; const q = quotes[s];
     if (el && pts.length > 1) el.innerHTML = c2Spark(pts, 200, 34, q?.d1 < 0 ? 'var(--down)' : 'var(--up)'); }));
@@ -6847,11 +6847,11 @@ async function mountOversiktA2() {
   // Du mot OMXS30
   { const el = $('#a2-cmp'); const omx = quotes['^OMX'];
     const wait = notYet.filter((h) => borsStatus(h.sym, h.tid).kod === 'fore');
-    const lbl = pd.dagIdag ? (EN ? 'You vs OMXS30 today' : 'Du mot OMXS30 i dag') : (EN ? 'You vs OMXS30, last trading day' : 'Du mot OMXS30, senaste börsdagen');
+    const lbl = `<span class="a2-lg">${EN ? 'You vs ' : 'Du mot '}</span>OMXS30<span class="a2-lg">${pd.dagIdag ? (EN ? ' today' : ' i dag') : (EN ? ', last trading day' : ', senaste börsdagen')}</span>`;
     el.innerHTML = `<span class="small muted">${lbl}</span>${pd.day.pct != null && omx?.d1 != null ? `<div class="a2-rk"><b class="num">${pct(pd.day.pct)}</b><span class="small muted">${EN ? 'vs' : 'mot'} <b class="${tone(omx.d1)}">${pct(omx.d1)}</b></span></div>` : `<b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`}${wait.length ? `<span class="small muted">${esc(a2Names(wait))} ${EN ? (wait.length === 1 ? 'has' : 'have') + ' not opened yet' : 'har inte öppnat än'}</span>` : ''}`; }
 
   // Därför rörde sig portföljen
-  if (!pd.dagIdag) $('#a2-whyh').textContent = EN ? 'Why your portfolio moved on the last trading day' : 'Därför rörde sig portföljen senaste börsdagen';
+  if (!pd.dagIdag) $('#a2-whyh').innerHTML = EN ? 'Why your portfolio moved<span class="a2-lg"> on the last trading day</span>' : 'Därför rörde sig portföljen<span class="a2-lg"> senaste börsdagen</span>';
   { const el = $('#a2-why');
     if (allMissing) el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing right now.' : 'Kurserna saknas just nu.'}</p>`;
     else {
