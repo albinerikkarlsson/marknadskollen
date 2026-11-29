@@ -286,6 +286,7 @@ function sidebar(active) {
           </a>`).join('')}
       </div>`).join('')}
     <button type="button" class="nav-install" data-installapp ${canInstall() ? '' : 'hidden'}>${svg('plus', 16)}<span>${EN ? 'Install the app' : 'Installera appen'}</span></button>
+    <div class="nav-theme"><span class="nav-label">${EN ? 'Appearance' : 'Utseende'}</span>${themeSwitch(true)}</div>
     ${isAdmin() ? `<div class="nav-group"><span class="nav-label">Ägare</span><a class="nav-link" href="/statistik" data-link ${active === 'statistik' ? 'aria-current="page"' : ''}>${svg('chart')}<span>Statistik</span></a></div>` : ''}
   </nav>`;
 }
@@ -346,11 +347,11 @@ function frontNewsHTML(data, region) {
   <div class="split" style="align-items:stretch">
     <article class="wide card dark rings stack" style="gap:12px;padding:26px;justify-content:space-between;min-height:${top.text ? 260 : 190}px">
       <div class="stack" style="gap:12px">
-        <div class="meta" style="color:rgba(255,255,255,0.62)"><span class="pill inv src">${flag(top.land)}${esc(top.kalla)}</span><span class="num">${esc(top.tidTxt)}</span>${top.bolagTxt ? `<span>${esc(top.bolagTxt)}</span>` : ''}</div>
+        <div class="meta" style="color:rgba(var(--wt),0.62)"><span class="pill inv src">${flag(top.land)}${esc(top.kalla)}</span><span class="num">${esc(top.tidTxt)}</span>${top.bolagTxt ? `<span>${esc(top.bolagTxt)}</span>` : ''}</div>
         <h3 style="margin:0;font-size:clamp(22px,3vw,30px);font-weight:400;letter-spacing:-0.01em;line-height:1.22">${newsTitle(top)}</h3>
-        ${top.text ? `<p class="news-text" style="margin:0;color:rgba(255,255,255,0.75);font-size:15.5px;max-width:640px">${esc(top.text)}</p>` : ''}
+        ${top.text ? `<p class="news-text" style="margin:0;color:rgba(var(--wt),0.75);font-size:15.5px;max-width:640px">${esc(top.text)}</p>` : ''}
       </div>
-      <div class="meta" style="color:rgba(255,255,255,0.62)">${sourceLink(top)}</div>
+      <div class="meta" style="color:rgba(var(--wt),0.62)">${sourceLink(top)}</div>
     </article>
     <div class="narrow card" style="padding:10px 22px">
       ${rest.slice(0, 5).map((n) => `
@@ -741,11 +742,11 @@ function miniMoney(V, I) {
   const line = path(V);
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ov-chart" role="img" aria-label="Diagram över portföljens värde">
     <path d="${line} L${W} ${H} L0 ${H} Z" fill="rgba(155,227,184,0.14)"></path>
-    <path d="${path(I)}" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></path>
+    <path d="${path(I)}" fill="none" stroke="rgba(var(--wt),0.3)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></path>
     <path d="${line}" fill="none" stroke="#9BE3B8" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg>`;
 }
 function donut(rows) {
-  const C = ['#E8EAED', '#3A8FD6', '#8FB3E3', '#E7B547', '#B48EE6', '#5B626D'];
+  const C = ['var(--ink)', '#3A8FD6', '#8FB3E3', '#E7B547', '#B48EE6', '#5B626D'];
   const tot = rows.reduce((a, x) => a + x[1], 0); if (!tot) return { svg: '', legend: '' };
   let ang = -Math.PI / 2; const P = (a, r) => `${(60 + r * Math.cos(a)).toFixed(2)} ${(60 + r * Math.sin(a)).toFixed(2)}`;
   const list = rows.length > 6 ? [...rows.slice(0, 5), [EN ? 'Other' : 'Övrigt', rows.slice(5).reduce((a, x) => a + x[1], 0)]] : rows;
@@ -958,7 +959,7 @@ function nAlloc(pd) {
   const el = $('#n-alloc'); if (!el) return;
   const hv = pd.hold.filter((h) => h.varde); const tot = hv.reduce((a, h) => a + h.varde, 0); if (!tot) { el.innerHTML = `<p class="b-note">${EN ? 'Missing' : 'Saknas'}</p>`; return; }
   const grp = (f) => { const m = {}; for (const h of hv) { const k = f(h) || (EN ? 'Other' : 'Övrigt'); m[k] = (m[k] || 0) + h.varde; } return Object.entries(m).sort((a, b) => b[1] - a[1]); };
-  const C = ['#FF7A33', '#FFB27A', '#C9CDD4', '#8B919B', '#9A4A1F', '#5F6570'];
+  const C = ['#FF7A33', '#FFB27A', 'var(--ink-2)', '#8B919B', '#9A4A1F', '#5F6570'];
   const br = grp((h) => h.bransch); const land = grp((h) => (isSwedish(h.sym) ? (EN ? 'Sweden' : 'Sverige') : (FLAG[landOf(h.sym)]?.[EN ? 'en' : 'sv'] || (EN ? 'Other' : 'Övrigt')))); const val = grp((h) => h.valuta);
   const p = (v) => `${nf((v / tot) * 100, 0)} %`; const line = (rows) => rows.slice(0, 3).map(([k, v]) => `${esc(k)} ${p(v)}`).join(' · ');
   el.innerHTML = `<div class="a5-stack">${br.map(([, v], i) => `<i style="flex:${v};background:${C[i % C.length]}"></i>`).join('')}</div>
@@ -978,7 +979,7 @@ function nRisk5(pd) {
   if (!hv.length || !tot || risk == null) { el.innerHTML = `<p class="b-note">${EN ? 'Too little data' : 'För lite data'}</p>`; return; }
   const lv = lvlOf(Math.round(risk)); const C = 2 * Math.PI * 40; const top = [...hv].sort((a, b) => b.varde - a.varde)[0];
   const msg = hv.length > 1 && top.varde / tot > 0.25 ? (EN ? `${ovName(top.sym)} is ${nf((top.varde / tot) * 100, 0)} % of the portfolio.` : `${ovName(top.sym)} är ${nf((top.varde / tot) * 100, 0)} % av portföljen.`) : (EN ? 'Good spread, no single stock dominates.' : 'Bra spridning, inget bolag dominerar.');
-  el.innerHTML = `<div class="a5-rk"><svg viewBox="0 0 100 100" class="a5-ring" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="9"/><circle cx="50" cy="50" r="40" fill="none" stroke="var(--acc)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(C * Math.min(1, risk / 10)).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
+  el.innerHTML = `<div class="a5-rk"><svg viewBox="0 0 100 100" class="a5-ring" aria-hidden="true"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(var(--wt),.08)" stroke-width="9"/><circle cx="50" cy="50" r="40" fill="none" stroke="var(--acc)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(C * Math.min(1, risk / 10)).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
     <div class="a5-rv"><b class="num">${nf(risk, 1)}</b><span>${EN ? 'of 10' : 'av 10'}</span></div>
     <div class="a5-rt"><b style="color:var(--${LV[lv].c})">${LV[lv].t} risk</b><span>${esc(msg)}</span><a class="b-more" href="/portfolj?flik=risk" data-link>${EN ? 'Details' : 'Detaljer'} →</a></div></div>`;
 }
@@ -2247,11 +2248,11 @@ function kPane(box, pts, ind, from, to, kind) {
   const W = 1000, H = kind === 'rsi' ? 80 : 90; const X = (k) => (k / (ix.length - 1)) * W;
   let svgIn = ''; let ax = ''; let leg = '';
   if (kind === 'rsi') { const Y = (v) => 4 + (100 - v) / 100 * (H - 8); const v = ix.map((i) => ind.rsi[i]);
-    svgIn = `<rect x="0" y="${Y(70)}" width="${W}" height="${Y(30) - Y(70)}" fill="#B48CF2" fill-opacity=".06"/><line x1="0" x2="${W}" y1="${Y(70)}" y2="${Y(70)}" stroke="rgba(255,255,255,.16)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><line x1="0" x2="${W}" y1="${Y(30)}" y2="${Y(30)}" stroke="rgba(255,255,255,.16)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+    svgIn = `<rect x="0" y="${Y(70)}" width="${W}" height="${Y(30) - Y(70)}" fill="#B48CF2" fill-opacity=".06"/><line x1="0" x2="${W}" y1="${Y(70)}" y2="${Y(70)}" stroke="rgba(var(--wt),.16)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/><line x1="0" x2="${W}" y1="${Y(30)}" y2="${Y(30)}" stroke="rgba(var(--wt),.16)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
       <path d="${v.map((y, k) => (y == null ? '' : `${k && v[k - 1] != null ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(y).toFixed(1)}`)).join(' ')}" fill="none" stroke="#B48CF2" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`;
     const last = v[v.length - 1]; ax = `<span style="top:${Y(70) / H * 100}%">70</span><span style="top:${Y(30) / H * 100}%">30</span>`; leg = `RSI 14 <b style="color:#B48CF2">${last != null ? nf(last, 0) : '–'}</b>`; }
   else { const m = ix.map((i) => ind.macd[i]), sg = ix.map((i) => ind.sig[i]); const mx = Math.max(1e-9, ...m.map(Math.abs), ...sg.map(Math.abs)); const Y = (v) => H / 2 - (v / mx) * (H / 2 - 4); const bw = Math.max(1, W / ix.length * 0.6);
-    svgIn = `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.12)" vector-effect="non-scaling-stroke"/>${m.map((v, k) => { const h = v - sg[k]; return `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(h), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.abs(Y(h) - Y(0)).toFixed(1)}" fill="var(--${h >= 0 ? 'up' : 'down'})" opacity=".5"/>`; }).join('')}
+    svgIn = `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(var(--wt),.12)" vector-effect="non-scaling-stroke"/>${m.map((v, k) => { const h = v - sg[k]; return `<rect x="${(X(k) - bw / 2).toFixed(1)}" y="${Math.min(Y(h), Y(0)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.abs(Y(h) - Y(0)).toFixed(1)}" fill="var(--${h >= 0 ? 'up' : 'down'})" opacity=".5"/>`; }).join('')}
       <path d="${m.map((y, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(y).toFixed(1)}`).join(' ')}" fill="none" stroke="#5B8DEF" stroke-width="1.4" vector-effect="non-scaling-stroke"/><path d="${sg.map((y, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(y).toFixed(1)}`).join(' ')}" fill="none" stroke="#FF7A33" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`;
     leg = `MACD 12, 26, 9 <b style="color:#5B8DEF">${bn(m[m.length - 1], 2)}</b> <b style="color:#FF7A33">${bn(sg[sg.length - 1], 2)}</b>`; }
   box.innerHTML = `<div class="k-pane"><span class="k-leg">${leg}</span><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px">${svgIn}</svg><span class="k-ax num">${ax}</span></div>`;
@@ -2486,7 +2487,7 @@ function bRisk6(box, ctx) {
   const nearH = near.filter((x) => x.dist < 0.3).slice(0, 5).map((x, i) => { const r = rows.find((y) => y.n === x.n); const ls = rows.map((y) => (y.n === x.n ? y.l + (x.toUp ? 1 : -1) : y.l)); const ns = r6Score(ls);
     const c = x.toUp ? 'var(--down)' : 'var(--up)';
     return `<div class="r6-near"><div class="r6-nh"><span><span class="num faint">${i + 1}</span> <b>${esc(x.n)}</b> <em>${R6_B.includes(x.n) ? (EN ? 'Company' : 'Bolag') : (EN ? 'Price' : 'Kurs')}</em></span><span style="color:${c}">${x.toUp ? (EN ? '↑ higher risk' : '↑ högre risk') : (EN ? '↓ lower risk' : '↓ lägre risk')}</span></div>
-      <span class="r6-nbar"><i style="width:${x.w.toFixed(0)}%;background:linear-gradient(90deg,rgba(255,255,255,.12),${c})"></i></span>
+      <span class="r6-nbar"><i style="width:${x.w.toFixed(0)}%;background:linear-gradient(90deg,rgba(var(--wt),.12),${c})"></i></span>
       <div class="r6-ns"><span>${esc(r.v)} · ${esc(x.rule)} · ${esc(x.left)}</span><span>${EN ? 'score' : 'betyget'} → <b>${ns}${ns === s.poang ? (EN ? ' (same)' : ' (kvar)') : ''}</b></span></div></div>`; }).join('');
   const lvlNow = lvlOf(s.poang);
   box.innerHTML = `<div class="r6">
@@ -2606,7 +2607,7 @@ function r6Line(el, ser, U, idxName) {
   const dd = ser.dd; const step = (hi - lo) > 4000 ? 2000 : 1000; const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
   el.innerHTML = `<div class="b-chart r6-plot" style="--h:${H}px"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${EN ? 'Chart' : 'Diagram'}">
     <defs><linearGradient id="r6g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#FF7A33" stop-opacity=".26"/><stop offset="1" stop-color="#FF7A33" stop-opacity="0"/></linearGradient></defs>
-    ${ticks.map((v) => `<line x1="0" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="rgba(255,255,255,.05)" vector-effect="non-scaling-stroke"/>`).join('')}
+    ${ticks.map((v) => `<line x1="0" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="rgba(var(--wt),.05)" vector-effect="non-scaling-stroke"/>`).join('')}
     ${dd.a && dd.v < -5 ? `<rect x="${X(dd.a).toFixed(1)}" y="0" width="${(X(dd.b) - X(dd.a)).toFixed(1)}" height="${H}" fill="var(--down)" opacity=".09"/>` : ''}
     <path d="${path(1)} L${W} ${H} L0 ${H} Z" fill="url(#r6g)"/>
     <path d="${path(2)}" fill="none" stroke="#9AA0AA" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
@@ -4369,7 +4370,7 @@ function pfStress(hv, S, fall) { const rows = hv.map((h) => { const b = pfBetaOf
 const PF_TABS = [['oversikt', 'Översikt'], ['dagen', 'Dagen'], ['innehav', 'Innehav'], ['risk', 'Risk och analys'], ['nyheter', 'Nyheter'], ['kalender', 'Kalender och utdelning'], ['kop', 'Köp och sälj']];
 const PF_TAB_IC = { oversikt: 'home', dagen: 'sun', innehav: 'pie', risk: 'bars', nyheter: 'news', kalender: 'calendar', kop: 'list' };
 const pfTab = () => { const f = new URLSearchParams(location.search).get('flik'); return PF_TABS.some((t) => t[0] === f) ? f : 'oversikt'; };
-const PF_PAL = ['#E8EAED', '#3A8FD6', '#8FB3E3', '#E7B547', '#B48EE6', '#5B626D']; // samma färger som fördelningen
+const PF_PAL = ['var(--ink)', '#3A8FD6', '#8FB3E3', '#E7B547', '#B48EE6', '#5B626D']; // samma färger som fördelningen
 function ddPanelHTML() {
   const today = sthlmDay(Date.now()); const dag = new URLSearchParams(location.search).get('dag');
   return `<div class="b-card p-dayhead"><div><h2 class="b-lbl" id="dd-title">${EN ? 'Pick a day' : 'Välj dag'}</h2><p class="small muted" style="margin:2px 0 0" id="dd-sub">${EN ? 'How the portfolio moved and which stocks mattered most.' : 'Hur portföljen har rört sig och vilka aktier som påverkade mest.'}</p></div>
@@ -4695,7 +4696,7 @@ function drawDayCurve(el, pts, past) {
   const last = pts[pts.length - 1][1]; const col = last < 0 ? '#FFB4AC' : '#9BE3B8';
   const hm = (t) => HMF.format(new Date(t * 1000));
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="dd-svg" role="img" aria-label="${EN ? 'Portfolio change during the day' : 'Portföljens förändring under dagen'}">
-    <line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="rgba(255,255,255,.25)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+    <line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="rgba(var(--wt),.25)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
     <path d="${line} L${X(t1).toFixed(1)} ${Y(0).toFixed(1)} L${X(t0).toFixed(1)} ${Y(0).toFixed(1)} Z" fill="${col}" opacity=".12"/>
     <path d="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
     <div class="dd-axis small num"><span>${hm(t0)}</span><span></span><span>${hm(t1)}</span></div>`;
@@ -6353,6 +6354,7 @@ function merSheet() {
     <span class="m-grp">${EN ? 'The market' : 'Börsen'}</span><div class="m-list">${row('/nyheter', EN ? 'News' : 'Nyheter', 'news')}${row('/sok', EN ? 'Companies' : 'Bolag', 'search')}${row('/aktier', EN ? 'Explore' : 'Utforska', 'list')}${row('/jamfor', EN ? 'Compare' : 'Jämför', 'compare')}${row('/bevakning', EN ? 'Watchlist' : 'Bevakning', 'star')}</div>
     <span class="m-grp">${EN ? 'Account' : 'Konto'}</span><div class="m-list">${row('/konto', ACC.user ? (EN ? 'My account' : 'Mitt konto') : (EN ? 'Log in' : 'Logga in'), 'user')}${ACC.user ? row('/konto', EN ? 'Notifications and weekly letter' : 'Notiser och veckobrev', 'bell') : ''}
       <div class="m-row m-lang">${svg('globe', 18)}<span>${EN ? 'Language' : 'Språk'}</span>${langSwitch()}</div>
+      <div class="m-row m-lang m-theme">${svg('sun', 18)}<span>${EN ? 'Appearance' : 'Utseende'}</span>${themeSwitch(false)}</div>
       ${canInstall() ? `<button type="button" class="m-row" data-installapp>${svg('plus', 18)}<span>${EN ? 'Install the app' : 'Installera appen'}</span>${svg('chevR', 16)}</button>` : ''}</div>
     <span class="m-grp">Finanskollen</span><div class="m-list">${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
   </div>`;
@@ -6375,6 +6377,7 @@ function render() {
   document.body.classList.toggle('locked', locked() && r.active === 'konto');
   document.body.classList.remove('nosidebar');
   document.body.classList.toggle('landing', r.active === 'landing');
+  applyTheme();
   setMeta(r);
   document.title = location.pathname === '/' ? (EN ? 'Finanskollen – risk check for Swedish stocks' : 'Finanskollen – riskkoll för svenska aktier') : `${trS(r.title)} · Finanskollen`;
   refreshNav(r.active, r.title);
@@ -6511,6 +6514,21 @@ function setLang(l) { try { localStorage.setItem('mk-lang', l); } catch { /* pri
 const langSwitch = () => `<div class="lang-switch" role="group" aria-label="${EN ? 'Language' : 'Språk'}" data-noi18n>
   <button type="button" data-lang="sv" aria-pressed="${!EN}" title="Svenska"><span>SV</span></button><button type="button" data-lang="en" aria-pressed="${EN}" title="English"><span>EN</span></button></div>`;
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang); });
+// Utseende: mörkt, ljust eller som telefonen. Startsidan är alltid mörk. Valet sparas i webbläsaren.
+const THEMES = [['dark', 'Mörkt', 'Dark'], ['light', 'Ljust', 'Light'], ['auto', 'Som telefonen', 'Auto']];
+const themePick = () => { const v = readLS('mk-theme', 'dark'); return THEMES.some((t) => t[0] === v) ? v : 'dark'; };
+const LIGHT_MQ = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+function applyTheme() {
+  const p = themePick();
+  let t = p === 'auto' ? (LIGHT_MQ && LIGHT_MQ.matches ? 'light' : 'dark') : p;
+  if (document.body.classList.contains('landing')) t = 'dark';
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#F7F7F8' : '#08090C';
+  document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === p)));
+}
+const themeSwitch = (short) => `<div class="theme-switch" role="group" aria-label="${EN ? 'Appearance' : 'Utseende'}" data-noi18n>${THEMES.map(([k, sv, en]) => `<button type="button" data-theme-set="${k}" aria-pressed="${themePick() === k}">${short && k === 'auto' ? 'Auto' : (EN ? en : sv)}</button>`).join('')}</div>`;
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-set]'); if (b) { writeLS('mk-theme', b.dataset.themeSet); applyTheme(); } });
+LIGHT_MQ?.addEventListener?.('change', () => { if (themePick() === 'auto') applyTheme(); });
 
 
 /* ================= Översikt C2: saldo, största innehav, marknader, snabb riskkoll, nästa händelse och nyheter =================
@@ -7011,7 +7029,7 @@ function pfRiskE(pd, st, cov, hy, plan, kal) {
   // Kommande
   const owned = new Set(hold.map((h) => h.sym)); const ev = kal ? events(kal.filter((k) => owned.has(k.sym)), 0, 120).slice(0, 4) : [];
   const evLbl = (e) => (e.typ === 'rapport' ? (EN ? 'Report' : 'Rapport') + (e.k.rapportUppskattad ? (EN ? ' (preliminary)' : ' (preliminärt)') : '') : e.typ === 'ex' ? (EN ? 'Ex-dividend' : 'X-dag') : (EN ? 'Dividend paid' : 'Utdelning betalas'));
-  const PAL = ['#FF7A33', '#FFB27A', '#C2561F', '#8A3A12', '#C9CDD4', '#5F6570'];
+  const PAL = ['#FF7A33', '#FFB27A', '#C2561F', '#8A3A12', 'var(--ink-2)', '#5F6570'];
   const expo = (title, list) => `<div class="pa-expo"><span class="small muted">${esc(title)}</span><span class="pa-ebar">${list.slice(0, 6).map(([k, v], i) => `<i style="flex:${share(v).toFixed(2)};background:${PAL[i]}" title="${esc(k)}"></i>`).join('')}</span><span class="pa-eleg">${list.slice(0, 6).map(([k, v], i) => `<span><i style="background:${PAL[i]}"></i>${esc(k)} ${nf(share(v), 0)} %</span>`).join('')}</span></div>`;
   const tile = (p) => `<div class="pa-tile"><span class="pa-tn">${svg(p.ic, 15)}<b>${esc(p.n)}</b></span><span class="small muted">${esc(p.m)}</span><span class="pa-tl">${p.l ? `${bSeg(p.l)}<span class="${L(p.l)[1]}">${L(p.l)[0]}</span>` : '<span class="faint small">–</span>'}</span></div>`;
   const top2 = rc ? rc.slice(0, 2) : []; const rest = rc ? rc.slice(2, 5) : [];
@@ -7188,7 +7206,7 @@ function wGlobe(canvas, opt) {
     g = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R); g.addColorStop(0, '#1B1712'); g.addColorStop(1, '#0B0C10'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
     ctx.strokeStyle = 'rgba(255,122,51,.35)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.35); ctx.strokeStyle = 'rgba(255,154,92,.2)'; ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.ellipse(0, 0, R * 1.22, R * 0.38, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    ctx.strokeStyle = document.documentElement.dataset.theme === 'light' ? 'rgba(30,32,40,.06)' : 'rgba(255,255,255,.04)';
     for (let la = -60; la <= 60; la += 30) { ctx.beginPath(); let f = true; for (let lo = -180; lo <= 180; lo += 4) { const [x, y, z] = proj(la, lo); if (z < 0) { f = true; continue; } if (f) ctx.moveTo(x, y); else ctx.lineTo(x, y); f = false; } ctx.stroke(); }
     for (let lo = -180; lo < 180; lo += 30) { ctx.beginPath(); let f = true; for (let la = -90; la <= 90; la += 4) { const [x, y, z] = proj(la, lo); if (z < 0) { f = true; continue; } if (f) ctx.moveTo(x, y); else ctx.lineTo(x, y); f = false; } ctx.stroke(); }
     const ds = Math.max(1, R / 190);
