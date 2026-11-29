@@ -590,7 +590,7 @@ async function mountLanding() {
 
 const minOversikt = () => getPort().length > 0;
 function viewOversikt() {
-  if (minOversikt()) return viewOversiktMin();
+  if (minOversikt()) return viewOversiktA2();
   return `
   ${topbar([['Översikt', '/oversikt']])}
   ${visitorHero()}
@@ -667,7 +667,7 @@ function viewOversikt() {
 }
 
 async function mountOversikt() {
-  if (minOversikt()) return mountOversiktMin();
+  if (minOversikt()) return mountOversiktA2();
   borsenFill('#bs-box');
   // Nyheter: Sverige först, och finns inga svenska nyheter växlar vi till Världen
   let region = 'se';
@@ -4787,7 +4787,7 @@ async function pfSeries(c) {
   if (value.length < 2) return { error: 'short' };
   return { value, invested, tNow };
 }
-const rangeCut = (pts, range, tNow) => { const from = range === 'all' ? 0 : tNow - ({ '1m': 31, '6m': 183, '1y': 366 }[range]) * 86400; const v = pts.filter((p) => p[0] >= from); return v.length > 1 ? v : pts.slice(-2); };
+const rangeCut = (pts, range, tNow) => { const from = range === 'all' ? 0 : tNow - ({ '1w': 7, '1m': 31, '6m': 183, '1y': 366 }[range]) * 86400; const v = pts.filter((p) => p[0] >= from); return v.length > 1 ? v : pts.slice(-2); };
 
 function mountPortfolj() {
   let port = getPort();
@@ -6684,6 +6684,202 @@ async function c2News(newsP, all) {
   else { const se = await getNews('se'); if (!$('#c2-news')) return; items = se.items.length ? se.items : (await getNews('world')).items; }
   if (!items.length) { el.innerHTML = `<p class="b-note">${EN ? 'No news about your stocks in the last two weeks.' : 'Inga nyheter om dina aktier de senaste två veckorna.'}</p>`; return; }
   el.innerHTML = items.slice(0, 3).map((n) => { const u = safeUrl(n.lank); return `<${u ? `a href="${esc(u)}" target="_blank" rel="noopener noreferrer"` : 'div'} class="c2-nc"><span class="c2-nch"><span class="small muted num">${esc(n.tidTxt)}</span>${n.min || n.bolagTxt ? `<span class="pill outline">${esc(n.min ? short(n.min) : n.bolagTxt)}</span>` : ''}</span><b class="c2-nt">${newsTitle(n)}</b><span class="small c2-ns">${esc(n.kalla || '')} ${u ? svg('ext', 11) : ''}</span></${u ? 'a' : 'div'}>`; }).join('');
+}
+
+/* ================= Översikt A2: portföljen överst, marknaden just nu, varför portföljen rörde sig och nyheter =================
+   Allt räknas från riktiga kurser. Saknas något skrivs det ut. */
+const A2_MK = [['sto', '^OMX', 'OMXS30'], ['fra', '^GDAXI', 'DAX'], ['lon', '^FTSE', 'FTSE 100'], ['nyc', '^GSPC', 'S&P 500'], ['nyc', '^IXIC', 'Nasdaq'], ['tyo', '^N225', 'Nikkei 225']];
+const A2_PER = [['1d', EN ? 'Today' : 'I dag'], ['1w', EN ? '1 w' : '1 v'], ['1m', '1 m'], ['1y', EN ? '1 y' : '1 år'], ['all', EN ? 'All' : 'Allt']];
+const a2Mk = (id) => W_MK.find((m) => m.id === id);
+const a2Names = (arr) => { const n = arr.map((h) => ovName(h.sym)); const a = n.slice(0, 3); const more = n.length - a.length;
+  const and = EN ? ' and ' : ' och '; return more > 0 ? `${a.join(', ')}${and}${more} ${EN ? 'more' : 'till'}` : a.length > 1 ? `${a.slice(0, -1).join(', ')}${and}${a[a.length - 1]}` : a[0] || ''; };
+// En mening om läget just nu: Europa, New York och Asien
+function a2Say(q) {
+  const wd = wHm('Europe/Stockholm').wd;
+  if (wd === 'Sat' || wd === 'Sun') return EN ? 'It is the weekend and the markets are closed. The figures are from the last trading day.' : 'Det är helg och börserna är stängda. Siffrorna är från senaste börsdagen.';
+  const part = (id, sym, idx, area, areaOpen) => { const m = a2Mk(id); const s = wStatus(m, q[sym]); const d = q[sym]?.d1; const v = d != null ? pct(d) : '';
+    if (s.open) return areaOpen(v);
+    if (wHm(m.tz).hm < m.open) return EN ? `${area} opens ${s.seOpen}.` : `${area} öppnar ${s.seOpen}.`;
+    return EN ? `${area} has closed for the day${v ? `, ${idx} ended ${v}` : ''}.` : `${area} har stängt för dagen${v ? `, ${idx} slutade ${v}` : ''}.`; };
+  const eu = ['^OMX', '^GDAXI', '^FTSE'].map((s) => q[s]?.d1).filter((v) => v != null);
+  const dir = eu.length && eu.every((v) => v > 0) ? (EN ? 'moving up' : 'går uppåt') : eu.length && eu.every((v) => v < 0) ? (EN ? 'moving down' : 'går nedåt') : (EN ? 'moving in different directions' : 'går åt olika håll');
+  return [
+    part('sto', '^OMX', 'OMXS30', EN ? 'Europe' : 'Europa', () => (EN ? `Stockholm and the rest of Europe are open and ${dir}.` : `Stockholm och resten av Europa är öppna och ${dir}.`)),
+    part('nyc', '^GSPC', 'S&P 500', 'New York', (v) => (EN ? `New York is open, S&P 500 ${v}.` : `New York är öppet, S&P 500 ${v}.`)),
+    part('tyo', '^N225', 'Nikkei', EN ? 'Asia' : 'Asien', (v) => (EN ? `Tokyo is open, Nikkei ${v}.` : `Tokyo är öppet, Nikkei ${v}.`))
+  ].join(' ');
+}
+// Riskkollen sparas en gång per dag så att vi kan visa om den har ändrats sedan i går
+function a2RiskHist(v) {
+  const key = 'mk-risk-dag'; const today = sthlmDay(Date.now()); let o = readLS(key, null);
+  if (!o || o.d !== today) o = { d: today, v, pd: o?.d || null, pv: o?.v ?? null }; else o.v = v;
+  writeLS(key, o);
+  if (o.pv == null) return '';
+  const a = Math.round(v * 10) / 10, b = Math.round(o.pv * 10) / 10;
+  const when = daysTo(o.pd) === -1 ? (EN ? 'yesterday' : 'i går') : new Date(o.pd + 'T12:00:00').toLocaleDateString(L, { day: 'numeric', month: 'short' });
+  return a === b ? (EN ? `same as ${when}` : `samma som ${when}`) : a > b ? (EN ? `up from ${nf(b, 1)} ${when}` : `upp från ${nf(b, 1)} ${when}`) : (EN ? `down from ${nf(b, 1)} ${when}` : `ner från ${nf(b, 1)} ${when}`);
+}
+
+function viewOversiktA2() {
+  return `
+  ${topbar([['Översikt', '/oversikt']])}
+  <div class="a2-top"><span class="small muted" id="market-status">${EN ? 'Fetching the market …' : 'Hämtar marknaden …'}</span>${locked() && isDemo() ? '<span class="pill outline">Exempel</span>' : ''}</div>
+  ${guestBar()}
+  ${installBanner()}
+  <div class="a2">
+    <section class="b-card a2-hero">
+      <div class="a2-main">
+        <div class="a2-h"><h1 class="b-lbl">${EN ? 'Your portfolio' : 'Din portfölj'}</h1><div class="b-segc" role="tablist" aria-label="Period">${A2_PER.map(([k, l]) => `<button type="button" role="tab" data-a2per="${k}" aria-selected="${k === '1d'}">${l}</button>`).join('')}</div></div>
+        <div class="a2-val"><b class="num" id="a2-tot">–</b><span>${cur('SEK')}</span></div>
+        <div class="a2-sub"><span class="num" id="a2-day">…</span><span class="num muted" id="a2-since"></span></div>
+        <div id="a2-chart" class="n-chart a2-chart">${loading(EN ? 'Loading …' : 'Hämtar kurser …')}</div><div class="b-xt num" id="a2-axis"></div>
+      </div>
+      <div class="a2-side">
+        <div class="a2-box" id="a2-risk"><span class="small muted">${EN ? 'Risk check' : 'Riskkoll'}${tip('Riskkoll')}</span><b class="num">–</b></div>
+        <div class="a2-box" id="a2-cmp"><span class="small muted">${EN ? 'You vs OMXS30 today' : 'Du mot OMXS30 i dag'}</span><b class="num">…</b></div>
+        <a class="a2-box" id="a2-next" href="/portfolj?flik=kalender" data-link><span class="small muted">${EN ? 'Next event' : 'Nästa händelse'}</span><b>…</b></a>
+      </div>
+    </section>
+    <div class="a2-mh"><div><h2 class="b-lbl">${EN ? 'The market right now' : 'Marknaden just nu'}</h2><span class="small muted" id="a2-say"></span></div><a class="b-more" href="/varlden" data-link>${EN ? 'World' : 'Världen'}</a></div>
+    <div class="a2-mk" id="a2-mk">${A2_MK.map(([id, s, n]) => `<a class="b-card a2-t" href="/bolag/${encodeURIComponent(s)}" data-link><span class="a2-tn"><b>${esc(n)}</b><b class="num" data-a2d="${esc(s)}"></b></span><span class="small muted a2-ts" data-a2s="${esc(s)}">${esc(a2Mk(id).city)}</span><span class="a2-tsp" data-a2sp="${esc(s)}"></span></a>`).join('')}</div>
+    <div class="a2-bot">
+      <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'Why your portfolio moved today' : 'Därför rörde sig portföljen i dag'}</h2><a class="b-more" href="/portfolj?flik=dagen" data-link>${EN ? 'My portfolio' : 'Min portfölj'}</a></div><div id="a2-why">${loading()}</div></section>
+      <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'News about your stocks' : 'Nyheter om dina aktier'}</h2><a class="b-more" href="/nyheter" data-link>${EN ? 'All' : 'Alla'}</a></div><div id="a2-news">${loading(EN ? 'Loading news …' : 'Hämtar nyheter …')}</div></section>
+    </div>
+  </div>
+  ${footer()}`;
+}
+
+async function mountOversiktA2() {
+  const port = getPort(); const { all } = mySyms();
+  const mkSyms = A2_MK.map((m) => m[1]);
+  const newsP = all.length ? getMyNews().catch(() => ({ ok: false, items: [] })) : Promise.resolve({ ok: true, items: [] });
+  const quotes = await getQuotes(mkSyms);
+  if (!$('.a2')) return;
+  $('#market-status').textContent = quotes.__hamtad ? `${new Date().toLocaleDateString(L, { weekday: 'long', day: 'numeric', month: 'long' })} · ${EN ? 'updated' : 'uppdaterad'} ${clock(quotes.__hamtad)}` : errText(quotes.__error);
+
+  /* ---- Marknaden just nu ---- */
+  $('#a2-say').textContent = a2Say(quotes);
+  for (const [id, s] of A2_MK) { const q = quotes[s]; const st = wStatus(a2Mk(id), q);
+    const d = document.querySelector(`[data-a2d="${CSS.escape(s)}"]`); if (d) { d.textContent = q?.d1 != null ? pct(q.d1) : (EN ? 'missing' : 'saknas'); d.className = 'num ' + (q?.d1 != null ? tone(q.d1) : 'faint'); }
+    const se = document.querySelector(`[data-a2s="${CSS.escape(s)}"]`); if (se) se.innerHTML = `<i class="a2-dot ${st.open ? 'on' : ''}"></i>${esc(a2Mk(id).city)}, ${st.open ? (EN ? 'open' : 'öppen') : (EN ? 'closed' : 'stängd')}`; }
+  Promise.all(mkSyms.map((s) => api(`/api/chart?s=${encodeURIComponent(s)}&r=1d`, 5 * 60e3).catch(() => null))).then((cs) => mkSyms.forEach((s, i) => {
+    const el = document.querySelector(`[data-a2sp="${CSS.escape(s)}"]`); const pts = cs[i]?.punkter || []; const q = quotes[s];
+    if (el && pts.length > 1) el.innerHTML = c2Spark(pts, 200, 34, q?.d1 < 0 ? 'var(--down)' : 'var(--up)'); }));
+
+  /* ---- Nyheter och nästa händelse ---- */
+  a2News(newsP, all); a2Next(all, port);
+
+  /* ---- Portföljen ---- */
+  if (!port.length) {
+    $('#a2-tot').textContent = '0'; $('#a2-day').textContent = EN ? 'No purchases yet' : 'Inga köp än';
+    $('#a2-chart').innerHTML = `<p class="b-note">${EN ? 'The chart shows the value of your portfolio when you have added purchases.' : 'Kurvan visar värdet på din portfölj när du har lagt in köp.'}</p><div class="chips"><a class="btn small" href="/portfolj?flik=kop" data-link>${EN ? 'Add a purchase' : 'Lägg till ett köp'}</a>${locked() ? demoBtn() : ''}</div>`;
+    $('#a2-why').innerHTML = `<p class="b-note">${EN ? 'Here you see which of your stocks moved your portfolio today.' : 'Här ser du vilka av dina aktier som flyttade portföljen i dag.'}</p>`;
+    $('#a2-risk b').textContent = '–'; $('#a2-cmp b').textContent = '–'; return;
+  }
+  let pd; try { pd = await pfData(port); } catch { pd = null; }
+  if (!$('.a2')) return;
+  if (!pd) { $('#a2-chart').innerHTML = `<p class="b-note">${EN ? 'The prices could not be fetched right now. Try again in a while.' : 'Kurserna kunde inte hämtas just nu. Prova igen om en stund.'}</p>`; $('#a2-why').innerHTML = ''; return; }
+  const items = pd.hold; const missing = items.filter((h) => h.missing); const allMissing = items.length && missing.length === items.length;
+  const chg = pd.day.change; const dayLbl = pd.dagIdag ? (EN ? 'today' : 'i dag') : (EN ? 'last trading day' : 'senaste börsdagen');
+  $('#a2-tot').textContent = pd.tot ? nf(pd.tot, 0) : '–';
+  const dEl = $('#a2-day');
+  if (allMissing || !pd.refDag) dEl.textContent = EN ? 'Prices missing' : 'Kurser saknas';
+  else { dEl.className = 'num ' + tone(chg); dEl.textContent = `${Math.round(chg) ? krDiff(chg) : '0 ' + cur('SEK')}${pd.day.pct != null ? ` (${pctDiff(pd.day.pct)})` : ''} ${dayLbl}`; }
+  if (pd.vinst != null) $('#a2-since').innerHTML = `${EN ? 'Total' : 'Totalt'} <b class="${tone(pd.vinst)}">${krDiff(pd.vinst)}${pd.insatt ? ` (${pctDiff((pd.vinst / pd.insatt) * 100)})` : ''}</b>`;
+
+  // Riskkoll
+  { const el = $('#a2-risk'); if (pd.risk != null) { const lv = LV[lvlOf(Math.round(pd.risk))]; const ch = a2RiskHist(pd.risk);
+    el.innerHTML = `<span class="small muted">${EN ? 'Risk check' : 'Riskkoll'}${tip('Riskkoll')}</span><div class="a2-rk"><b class="num ${lv.c}">${nf(pd.risk, 1)}</b><span class="small muted">${EN ? 'of 10' : 'av 10'}, ${esc(lv.t.toLowerCase())} risk</span>${ch ? `<span class="small muted a2-rch">${esc(ch)}</span>` : ''}</div>${c2Meter(pd.risk)}`; }
+    else el.innerHTML = `<span class="small muted">${EN ? 'Risk check' : 'Riskkoll'}</span><b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`; }
+
+  // Raderna: aktierna och valutan, hela kronor som summerar exakt till dagens resultat
+  const stocks = items.filter((h) => h.idag != null && !h.missing);
+  const fxRows = Object.entries(pd.day.fxEff || {}).map(([c, v]) => ({ fx: c, idag: v, pct: pd.fxD[c] ? (pd.fxD[c].F1 / pd.fxD[c].F0 - 1) * 100 : null }));
+  const rows = [...stocks, ...fxRows].sort((a, b) => Math.abs(b.idag) - Math.abs(a.idag));
+  { const target = Math.round(chg); const fl = rows.map((x) => Math.floor(x.idag)); let left = target - fl.reduce((a, v) => a + v, 0);
+    const order = rows.map((x, i) => [x.idag - Math.floor(x.idag), i]).sort((a, b) => b[0] - a[0]);
+    rows.forEach((x, i) => { x.kr = fl[i]; }); for (const [, i] of order) { if (left <= 0) break; rows[i].kr += 1; left -= 1; } }
+  const notYet = items.filter((h) => h.idag == null && !h.missing);
+
+  // Du mot OMXS30
+  { const el = $('#a2-cmp'); const omx = quotes['^OMX'];
+    const wait = notYet.filter((h) => borsStatus(h.sym, h.tid).kod === 'fore');
+    const lbl = pd.dagIdag ? (EN ? 'You vs OMXS30 today' : 'Du mot OMXS30 i dag') : (EN ? 'You vs OMXS30, last trading day' : 'Du mot OMXS30, senaste börsdagen');
+    el.innerHTML = `<span class="small muted">${lbl}</span>${pd.day.pct != null && omx?.d1 != null ? `<div class="a2-rk"><b class="num">${pctDiff(pd.day.pct)}</b><span class="small muted">${EN ? 'vs' : 'mot'} <b class="${tone(omx.d1)}">${pct(omx.d1)}</b></span></div>` : `<b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`}${wait.length ? `<span class="small muted">${esc(a2Names(wait))} ${EN ? (wait.length === 1 ? 'has' : 'have') + ' not opened yet' : 'har inte öppnat än'}</span>` : ''}`; }
+
+  // Därför rörde sig portföljen
+  { const el = $('#a2-why');
+    if (allMissing) el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing right now.' : 'Kurserna saknas just nu.'}</p>`;
+    else {
+      const maxAbs = Math.max(1, ...rows.map((h) => Math.abs(h.idag)));
+      const bar = (v) => { const w = (Math.abs(v) / maxAbs) * 50; const t = tone(v); return `<span class="a2-bar"><i class="z"></i>${v ? `<i class="${t}" style="left:${v >= 0 ? 50 : 50 - w}%;width:${w}%"></i>` : ''}</span>`; };
+      const row = (h) => h.fx
+        ? `<div class="a2-wr"><span><b>${EN ? 'Currency' : 'Valuta'} (${esc(h.fx)}/SEK)</b><span class="small muted">${h.pct != null ? (EN ? `the ${h.fx} ${h.pct >= 0 ? 'rose' : 'fell'} ${pct(Math.abs(h.pct), 2)}` : `${h.fx === 'USD' ? 'dollarn' : h.fx === 'EUR' ? 'euron' : h.fx} ${h.pct >= 0 ? 'steg' : 'föll'} ${pct(Math.abs(h.pct), 2).replace('+', '')}`) : ''}</span></span>${bar(h.idag)}<b class="num ${tone(h.kr)}">${krDiff(h.kr)}</b></div>`
+        : `<a class="a2-wr" href="/bolag/${encodeURIComponent(h.sym)}" data-link><span><b>${esc(ovName(h.sym))}</b><span class="small ${tone(h.d1Dag)}">${h.d1Dag != null ? pct(h.d1Dag, 1) : (EN ? 'bought today' : 'köpt i dag')}</span></span>${bar(h.idag)}<b class="num ${tone(h.kr)}">${krDiff(h.kr)}</b></a>`;
+      const st = notYet.length ? borsStatus(notYet[0].sym, notYet[0].tid) : null;
+      const waitRow = notYet.length ? `<div class="a2-wr"><span><b>${esc(a2Names(notYet))}</b><span class="small muted">${notYet.every((h) => borsStatus(h.sym, h.tid).kod === 'fore') ? esc(st.txt) : (EN ? 'No trading today' : 'Ingen handel i dag')}</span></span>${bar(0)}<b class="num faint">–</b></div>` : '';
+      const shown = rows.slice(0, 5); const restN = rows.length - shown.length;
+      el.innerHTML = (shown.length ? shown.map(row).join('') : '') + (restN > 0 ? `<a class="a2-wr a2-more" href="/portfolj?flik=dagen" data-link><span class="small muted">${EN ? `${restN} more holdings` : `${restN} innehav till`}</span></a>` : '') + waitRow
+        + `<div class="a2-sum"><b>${EN ? (pd.dagIdag ? 'Total today' : 'Total last trading day') : (pd.dagIdag ? 'Summa i dag' : 'Summa senaste börsdagen')}</b><b class="num ${tone(chg)}">${Math.round(chg) ? krDiff(chg) : '0 ' + cur('SEK')}</b></div>`
+        + (missing.length ? `<p class="small warn">${EN ? `${missing.length} of your stocks could not be fetched and are not included.` : `${missing.length} av dina aktier kunde inte hämtas och räknas inte med.`}</p>` : '');
+    } }
+
+  /* ---- Kurvan ---- */
+  const m = { items: pd.hold, fx: pd.fxD, dag: pd.refDag, live: pd.dagIdag, ...pd.day };
+  let per = '1d'; let ser = null; let curve = null;
+  const msg = (t) => { const el = $('#a2-chart'); if (el) el.innerHTML = `<p class="b-note">${esc(t)}</p>`; $('#a2-axis').innerHTML = ''; };
+  const draw = () => {
+    const el = $('#a2-chart'); if (!el) return;
+    if (per === '1d') {
+      if (!curve) { el.innerHTML = loading(EN ? 'Loading the day …' : 'Hämtar dagens kurser …'); return; }
+      if (curve.error) { msg(curve.error === 'none' ? (EN ? 'None of your stocks have traded yet, so there is no curve to show.' : 'Ingen av dina aktier har handlats än, så det finns ingen kurva att visa.') : (EN ? 'The curve for the day cannot be shown right now. The numbers are still correct.' : 'Dagens kurva kan inte visas just nu. Siffrorna stämmer ändå.')); return; }
+      const pts = curve.pts; nDraw(el, pts, { base: 0, money: false });
+      const hm = (t) => HMF.format(new Date(t * 1000));
+      $('#a2-axis').innerHTML = `<span>${hm(pts[0][0])}</span><span>${pd.dagIdag ? '' : esc(dayShort(pd.refDag + 'T12:00:00'))}</span><span>${pd.dagIdag ? (EN ? 'now' : 'nu') : hm(pts[pts.length - 1][0])}</span>`; return;
+    }
+    if (!ser) { el.innerHTML = loading(EN ? 'Loading the history …' : 'Hämtar historiken …'); return; }
+    if (ser.error) { msg(ser.error === 'nobuys' ? (EN ? 'The chart needs purchases with a date.' : 'Kurvan kräver köp med datum.') : ser.error === 'fetch' ? (EN ? 'The prices for the chart could not be fetched right now.' : 'Kurserna för kurvan kunde inte hämtas just nu.') : (EN ? 'The chart appears when there are at least two days of prices.' : 'Kurvan visas när det finns minst två dagars kurser.')); return; }
+    const V = rangeCut(ser.value, per, ser.tNow); const I = rangeCut(ser.invested, per, ser.tNow);
+    if (V.length < 2) { msg(EN ? 'Too few days in the period.' : 'För få dagar i perioden.'); return; }
+    nDraw(el, V, { invested: I, money: true });
+    const d = (t) => new Date(t * 1000).toLocaleDateString(L, { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' });
+    $('#a2-axis').innerHTML = `<span>${esc(d(V[0][0]))}</span><span></span><span>${EN ? 'Today' : 'I dag'}</span>`;
+  };
+  $('.a2-hero').addEventListener('click', (e) => { const b = e.target.closest('[data-a2per]'); if (!b) return; per = b.dataset.a2per;
+    $('.a2-hero').querySelectorAll('[data-a2per]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    if (per !== '1d' && !ser) pfSeries({ buys: pd.buys, valOf: pd.valOf, quotes: pd.quotes, fxNow: pd.fxNow, tot: pd.tot, insatt: pd.insatt }).then((x) => { ser = x; draw(); }).catch(() => { ser = { error: 'fetch' }; draw(); });
+    draw(); });
+  if (allMissing) msg(EN ? 'The prices could not be fetched right now.' : 'Kurserna kunde inte hämtas just nu.');
+  else { draw(); dayCurve(m).then((c) => { curve = c; if (per === '1d') draw(); }).catch(() => { curve = { error: 'fetch' }; if (per === '1d') draw(); }); }
+}
+
+// Nästa händelse i kort form
+async function a2Next(all, port) {
+  const el = $('#a2-next'); if (!el) return;
+  const set = (t, s) => { el.innerHTML = `<span class="small muted">${EN ? 'Next event' : 'Nästa händelse'}</span><b>${esc(t)}</b>${s ? `<span class="small muted">${esc(s)}</span>` : ''}`; };
+  if (!all.length) { set(EN ? 'Nothing yet' : 'Inget än', EN ? 'Watch stocks or add purchases' : 'Bevaka aktier eller lägg in köp'); return; }
+  const kal = await getKalender(all).catch(() => null); if (!$('#a2-next')) return;
+  if (!kal) { set(EN ? 'Missing' : 'Saknas', EN ? 'The calendar could not be fetched' : 'Kalendern kunde inte hämtas'); return; }
+  const owned = new Set(port.map((x) => x.sym)); const ev = events(kal, 0, 120);
+  if (!ev.length) { set(EN ? 'Nothing the next four months' : 'Inget de närmaste fyra månaderna', ''); return; }
+  const pick = [...ev.filter((e) => owned.has(e.k.sym)), ...ev.filter((e) => !owned.has(e.k.sym))].slice(0, 6).sort((a, b) => a.dag.localeCompare(b.dag))[0];
+  const n = daysTo(pick.dag); const nm = ovName(pick.k.sym);
+  const what = pick.typ === 'rapport' ? (EN ? `${nm} reports` : `${nm} lämnar rapport`) : pick.typ === 'ex' ? (EN ? `${nm} goes ex-dividend` : `${nm} handlas utan utdelning`) : (EN ? `${nm} pays dividend` : `${nm} betalar utdelning`);
+  const when = n === 0 ? (EN ? 'today' : 'i dag') : n === 1 ? (EN ? 'tomorrow' : 'i morgon') : (EN ? `in ${n} days` : `om ${n} dagar`);
+  el.href = `/bolag/${encodeURIComponent(pick.k.sym)}?flik=${pick.typ === 'rapport' ? 'rapporter' : 'kalender'}`;
+  set(`${what} ${when}`, new Date(pick.dag + 'T12:00:00').toLocaleDateString(L, { weekday: 'long', day: 'numeric', month: 'long' }) + (pick.typ === 'rapport' && pick.k.rapportUppskattad ? (EN ? ', preliminary' : ', preliminärt') : ''));
+}
+
+// Nyheter om dina aktier, tre rader
+async function a2News(newsP, all) {
+  const el = $('#a2-news'); if (!el) return;
+  let items = [];
+  if (all.length) { const d = await newsP; if (!$('#a2-news')) return; if (d.ok === false && !d.items.length) { el.innerHTML = `<p class="b-note">${EN ? 'The news could not be fetched right now.' : 'Nyheterna kunde inte hämtas just nu.'}</p>`; return; } items = d.items.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))); }
+  else { const se = await getNews('se'); if (!$('#a2-news')) return; items = se.items.length ? se.items : (await getNews('world')).items; }
+  if (!items.length) { el.innerHTML = `<p class="b-note">${EN ? 'No news about your stocks in the last two weeks.' : 'Inga nyheter om dina aktier de senaste två veckorna.'}</p>`; return; }
+  el.innerHTML = items.slice(0, 3).map((n) => { const u = safeUrl(n.lank); const tag = n.min ? short(n.min) : n.bolagTxt || '';
+    return `<${u ? `a href="${esc(u)}" target="_blank" rel="noopener noreferrer"` : 'div'} class="a2-nr"><span class="small muted num">${esc(n.tidTxt)}</span><b>${newsTitle(n)}</b>${tag ? `<span class="pill outline">${esc(tag)}</span>` : '<span></span>'}</${u ? 'a' : 'div'}>`; }).join('');
 }
 
 /* ================= Min portfölj: Risk och analys (E) =================

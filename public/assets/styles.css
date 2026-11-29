@@ -2596,3 +2596,73 @@ a.c2-nc:hover { border-color: var(--acc-line); }
 .inst-n { flex: none; width: 28px; height: 28px; border-radius: 9px; background: rgba(255,122,51,0.14); color: #FF9A5C; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .inst-why { margin: 0; padding-left: 18px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
 @media (display-mode: standalone) { .nav-install, .inst-banner { display: none !important; } }
+
+/* ---------- Översikt A2 ---------- */
+.a2-top { display: flex; align-items: center; gap: 10px; margin: 2px 0 12px; }
+.a2 { display: flex; flex-direction: column; gap: 14px; }
+.a2-hero { display: grid !important; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 30px; padding: 24px 28px 18px !important; background: linear-gradient(160deg, rgba(255,122,51,0.12), rgba(255,255,255,0.02) 45%) !important; }
+.a2-main { display: flex; flex-direction: column; min-width: 0; }
+.a2-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.a2-h h1 { margin: 0; font-size: 13px; }
+.a2-val { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; }
+.a2-val b { font-size: 52px; font-weight: 700; letter-spacing: -0.045em; line-height: 1; }
+.a2-val span { font-size: 21px; font-weight: 600; color: var(--muted); }
+.a2-sub { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 15px; font-weight: 600; }
+.a2-sub .muted { font-weight: 500; }
+.a2-chart { margin-top: 12px; min-height: 150px !important; display: flex; flex-direction: column; }
+.a2-chart > .n-plot { flex: 1; height: 150px !important; min-height: 150px; }
+.a2-side { display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+.a2-box { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; border-radius: 14px; background: rgba(10,11,14,0.4); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+a.a2-box:hover { border-color: var(--acc-line); }
+.a2-box > b { font-size: 16px; }
+.a2-rk { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.a2-rk > b { font-size: 24px; }
+.a2-rch { margin-left: auto; }
+.a2-mh { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 4px 4px 0; }
+.a2-mh > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.a2-mh h2 { margin: 0; font-size: 14px; color: var(--ink); }
+.a2-mk { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.a2-t { display: flex !important; flex-direction: column; gap: 2px; padding: 12px 16px 0 !important; overflow: hidden; color: var(--ink); text-decoration: none; }
+.a2-t:hover { border-color: var(--acc-line) !important; }
+.a2-tn { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.a2-ts { display: flex; align-items: center; gap: 6px; }
+.a2-dot { width: 7px; height: 7px; border-radius: 50%; background: #5F6570; flex: none; }
+.a2-dot.on { background: var(--up); }
+.a2-tsp { display: block; height: 34px; margin: 6px -16px 0; }
+.a2-tsp svg { width: 100%; height: 34px; display: block; }
+.a2-bot { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.a2-wr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 84px; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); color: var(--ink); text-decoration: none; }
+.a2-wr:first-child { border-top: 0; }
+.a2-wr > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.a2-wr > span:first-child b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a2-wr > b { text-align: right; }
+a.a2-wr:hover b:first-child { color: #FF9A5C; }
+.a2-more { grid-template-columns: 1fr; }
+.a2-bar { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.05); }
+.a2-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.a2-bar i.z { left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,0.18); border-radius: 0; }
+.a2-bar i.up { background: var(--up); } .a2-bar i.down { background: var(--down); }
+.a2-sum { display: flex; justify-content: space-between; padding: 12px 0 2px; margin-top: 4px; border-top: 1px solid var(--line); }
+.a2-nr { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line-soft); color: var(--ink); text-decoration: none; }
+.a2-nr:first-child { border-top: 0; }
+.a2-nr b { font-size: 14px; line-height: 1.35; }
+a.a2-nr:hover b { color: #FF9A5C; }
+@media (max-width: 1180px) { .a2-mk { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 980px) { .a2-hero { grid-template-columns: 1fr; gap: 18px; } .a2-bot { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .a2-hero { padding: 18px 16px 14px !important; } .a2-val b { font-size: 40px; } .a2-h { flex-wrap: wrap; }
+  .a2-mk { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .a2-wr { grid-template-columns: minmax(0, 1fr) 70px; } .a2-wr .a2-bar { display: none; }
+  .a2-nr { grid-template-columns: 1fr; gap: 2px; } .a2-nr .pill { justify-self: start; }
+}
+
+/* ---------- Snabbare sida: ingen glasoskärpa och lättare skuggor ----------
+   backdrop-filter och stora skuggor på varje kort gör att sidan laggar när man scrollar. Korten ser likadana ut utan dem mot den mörka bakgrunden. */
+.card, .b-card, .ov-card, .n-story, .watch-tile, .p-side > .card, .sh-tile, .pf-calc, .idea-group, .pf-form, .ai-box, .m-ex, .nav, .w-card {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05) !important; }
+.card, .b-card, .ov-card, .watch-tile, .sh-tile, .pf-calc, .idea-group, .pf-form, .ai-box, .m-ex { background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.022)), rgba(12,13,17,0.55) !important; }
+.card.dark { background: linear-gradient(160deg, rgba(255,90,0,0.16), rgba(255,255,255,0.02) 70%) !important; }
+.a2-hero { background: linear-gradient(160deg, rgba(255,122,51,0.12), rgba(255,255,255,0.02) 45%), rgba(12,13,17,0.55) !important; }
+body:not(.landing) { background: #08090C !important; }
+body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(900px 560px at 72% -160px, rgba(255,90,0,0.20), transparent 70%), radial-gradient(700px 600px at 100% 110%, rgba(255,122,51,0.09), transparent 70%); }
