@@ -1502,9 +1502,11 @@ function nxVik(list) {
   const { port, all } = mySyms(); const own = new Set(port); const watch = new Set(all); const since = Date.now() - 48 * 3600e3; const c = [];
   list.forEach((it, i) => {
     if (!it.sym || own.has(it.sym) || !it.tid || Date.parse(it.tid) < since) return;
-    let typ = null; let w = 0; const txt = `${it.rubrik || ''} ${it.kat || ''}`;
+    // Analyser och gissningar om aktien räknas inte som händelser
+    if (it.k === 'nyhet' && /estimate|riktkurs|price target|analys|analyst|should you|is it time|\?$|stock (soars|jumps|falls|drops)|shares? (rise|fall|jump|drop)/i.test(it.rubrik || '')) return;
+    let typ = null; let w = it.k === 'md' ? 0.3 : 0; const txt = `${it.rubrik || ''} ${it.kat || ''}`;
     if (/vinstvarning|profit warning|sänker (sin |sina )?(prognos|utsikter)|cuts? (its )?(guidance|forecast|outlook)/i.test(txt)) { typ = 'prognos'; w = 5; }
-    else if (it.k === 'md') { const g = it.g[0]; if (g === 'rapport') { typ = 'rapport'; w = 4; } else if (g === 'insider') { typ = 'kurs'; w = 3.5; } else if (g === 'ledning') { typ = 'ledning'; w = 2; } }
+    else if (it.k === 'md') { const g = it.g[0]; if (g === 'rapport') { typ = 'rapport'; w += 4; } else if (g === 'insider') { typ = 'kurs'; w += 3.5; } else if (g === 'ledning') { typ = 'ledning'; w += 2; } }
     else if (it.k === 'nyhet') { const a = it.n?.amne; if (a === 'Rapport') { typ = 'rapport'; w = 4; } else if (a === 'Affär') { typ = 'affar'; w = 3; } else if (a === 'Utdelning') { typ = 'utd'; w = 3; } else if (a === 'Ledning') { typ = 'ledning'; w = 2; } }
     if (typ) c.push({ it, i, typ, w: w + (watch.has(it.sym) ? 0.5 : 0) });
   });
@@ -1514,7 +1516,7 @@ function nxVik(list) {
 function nxVikHTML(rows) {
   const watch = new Set(mySyms().all);
   return `<div class="b-ch"><h2 class="b-lbl">${EN ? 'Important in other stocks' : 'Viktigt om andra aktier'}</h2><span class="small muted">${EN ? 'most important first, last 48 hours' : 'viktigast först, senaste 48 timmarna'}</span></div>`
-    + rows.map(({ it, i, typ }) => { const [t, c] = NX_TYP[typ]; return `<button type="button" class="nx-vr" data-nw="${i}"${nxRe(it)}><span class="nx-typ" style="--c:${c}">${esc(t)}</span><span class="nx-vt"><span><b data-noi18n>${esc(ovName(it.sym))}</b>${watch.has(it.sym) ? `<span class="muted"> · ${EN ? 'watched' : 'bevakar'}</span>` : ''}</span><span class="small muted" data-noi18n>${esc(it.rubrik)}</span></span><span class="small faint num nx-vw">${esc(nwWhen(it))}</span></button>`; }).join('');
+    + rows.map(({ it, i, typ }) => { const [t, c] = NX_TYP[typ]; return `<button type="button" class="nx-vr" data-nw="${i}"${nxRe(it)}><span class="nx-typ" style="--c:${c}">${esc(t)}</span><span class="nx-vt"><span><b data-noi18n>${esc(ovName(it.sym) !== it.sym ? ovName(it.sym) : it.bolagNamn || it.bolag || it.sym)}</b>${watch.has(it.sym) ? `<span class="muted"> · ${EN ? 'watched' : 'bevakar'}</span>` : ''}</span><span class="small muted" data-noi18n>${esc(it.rubrik)}</span></span><span class="small faint num nx-vw">${esc(nwWhen(it))}</span></button>`; }).join('');
 }
 // AI-rutan: en kort sammanfattning per aktie man äger. Utan köp: dagens viktigaste på börsen.
 let NX_AI = null;
@@ -1533,7 +1535,7 @@ async function nxAi() {
     await Promise.all(top.map(async (s) => {
       const d = await api(`/api/summary?s=${encodeURIComponent(s)}&namn=${encodeURIComponent(ovName(s))}${EN ? '&lang=en' : ''}`, 60 * 60e3).catch(() => null);
       const el = document.querySelector(`[data-nxai="${CSS.escape(s)}"] .nx-at`); if (!el) return;
-      el.innerHTML = d?.punkter?.length ? `<p data-noi18n>${d.punkter.slice(0, 2).map(esc).join(' ')}</p><span class="small faint">${EN ? `From ${d.antalNyheter} headlines` : `Från ${d.antalNyheter} rubriker`}</span>`
+      el.innerHTML = d?.punkter?.length ? `<p data-noi18n>${esc(d.punkter[0])}</p><span class="small faint">${EN ? `From ${d.antalNyheter} headlines` : `Från ${d.antalNyheter} rubriker`}</span>`
         : `<p class="muted">${d?.saknas === 'no_news' ? (EN ? 'No news in the last two weeks.' : 'Inga nyheter de senaste två veckorna.') : (EN ? 'The summary could not be made right now.' : 'Sammanfattningen kunde inte göras just nu.')}</p>`;
     }));
   } else {
