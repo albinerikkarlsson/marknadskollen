@@ -6878,8 +6878,8 @@ async function a2News(newsP, all) {
   if (all.length) { const d = await newsP; if (!$('#a2-news')) return; if (d.ok === false && !d.items.length) { el.innerHTML = `<p class="b-note">${EN ? 'The news could not be fetched right now.' : 'Nyheterna kunde inte hämtas just nu.'}</p>`; return; } items = d.items.slice().sort((a, b) => String(b.datum).localeCompare(String(a.datum))); }
   else { const se = await getNews('se'); if (!$('#a2-news')) return; items = se.items.length ? se.items : (await getNews('world')).items; }
   if (!items.length) { el.innerHTML = `<p class="b-note">${EN ? 'No news about your stocks in the last two weeks.' : 'Inga nyheter om dina aktier de senaste två veckorna.'}</p>`; return; }
-  el.innerHTML = items.slice(0, 3).map((n) => { const u = safeUrl(n.lank); const tag = n.min ? short(n.min) : n.bolagTxt || '';
-    return `<${u ? `a href="${esc(u)}" target="_blank" rel="noopener noreferrer"` : 'div'} class="a2-nr"><span class="small muted num">${esc(n.tidTxt)}</span><b>${newsTitle(n)}</b>${tag ? `<span class="pill outline">${esc(tag)}</span>` : '<span></span>'}</${u ? 'a' : 'div'}>`; }).join('');
+  el.innerHTML = items.slice(0, 3).map((n) => { const tag = n.min ? short(n.min) : n.bolagTxt || '';
+    return `<div class="a2-nr"><span class="small muted num">${esc(n.tidTxt)}</span><b>${newsTitle(n)}</b>${tag ? `<span class="pill outline">${esc(tag)}</span>` : '<span></span>'}</div>`; }).join('');
 }
 
 /* ================= Min portfölj: Risk och analys (E) =================

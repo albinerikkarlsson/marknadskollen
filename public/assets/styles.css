@@ -2666,3 +2666,7 @@ a.a2-nr:hover b { color: #FF9A5C; }
 body:not(.landing) { background: #08090C !important; }
 body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(900px 560px at 72% -160px, rgba(255,90,0,0.20), transparent 70%), radial-gradient(700px 600px at 100% 110%, rgba(255,122,51,0.09), transparent 70%); }
+.a2 .up { color: var(--up); } .a2 .down { color: var(--down); } .a2 .warn { color: var(--warn); }
+.a2 h2.b-lbl, .a2 h1.b-lbl { text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.a2-h h1.b-lbl { font-size: 14px; font-weight: 500; color: var(--muted); }
+.a2-nr b .news-title:hover { color: #FF9A5C; }
