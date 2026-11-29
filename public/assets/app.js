@@ -208,7 +208,8 @@ const DEFAULT_NAMES = { AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'Nvidia', TSLA: 
 const readLS = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
 const KKEY = 'mk-koll'; // val för insyns- och blankningslarm och vad man redan sett
 // Varje del sparas för sig. Bara det som ändrats i just den här fliken skickas, så en äldre flik eller enhet kan aldrig skriva över något den inte själv ändrat.
-const FIELD = { [WKEY]: 'bevakning', 'mk-larm': 'larm', 'mk-portfolj': 'portfolj', 'mk-ova': 'ova', 'mk-koll': 'koll', 'mk-anteckningar': 'anteckningar', 'mk-ritningar': 'ritningar' };
+const PRKEY = 'mk-profil'; // profilsidan: färg, sparstil, riskval, ISK-belopp, dagens portföljbrev och Riskvakten
+const FIELD = { [PRKEY]: 'profil', [WKEY]: 'bevakning', 'mk-larm': 'larm', 'mk-portfolj': 'portfolj', 'mk-ova': 'ova', 'mk-koll': 'koll', 'mk-anteckningar': 'anteckningar', 'mk-ritningar': 'ritningar' };
 const DIRTY = new Set();
 // Senaste version av varje del som den här fliken vet att kontot har. Används för att räkna ut vad man själv ändrat.
 const SNAP = {};
@@ -230,6 +231,8 @@ function mergeField(f, cloud, local, snap) {
   }
   return local;
 }
+const getProfil = () => { const v = readLS(PRKEY, {}); return v && typeof v === 'object' ? v : {}; };
+const setProfil = (o) => writeLS(PRKEY, { ...getProfil(), ...o });
 const writeLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* privat läge */ } const f = FIELD[k]; if (f && !SYNCING) { DIRTY.add(f); saveCloud(); } };
 let SYNCING = false;
 const LKEY = 'mk-larm';
@@ -1928,6 +1931,18 @@ const B_MET = {
   de: { n: 'Skuld / eget kapital', k: 'Skuld / eget kapital', f: (r) => bRatio(r.skuld, r.ek), fmt: (v) => bn(v, 2) }
 };
 // Ändring mot förra perioden. Marginaler i procentenheter, belopp i procent. Negativ bas ger ingen procent.
+// Rapportkort: en mening om senaste kvartalet mot samma kvartal året innan. Bara siffror, inga omdömen.
+const repSay = (rows, q) => {
+  if (!rows?.length || !q) return '';
+  const o = bYoY(rows, q, B_MET.oms.f), mg = bYoY(rows, q, B_MET.marg.f), e = bYoY(rows, q, B_MET.eps.f); const parts = [];
+  if (o.a != null && o.b > 0) { const d = (o.a / o.b - 1) * 100; parts.push(Math.abs(d) < 0.5 ? (EN ? 'sales were about unchanged' : 'försäljningen var ungefär oförändrad') : EN ? `sales ${d > 0 ? 'rose' : 'fell'} ${bn(Math.abs(d), 1)} %` : `försäljningen ${d > 0 ? 'ökade' : 'minskade'} ${bn(Math.abs(d), 1)} %`); }
+  if (mg.a != null && mg.b != null) { const d = mg.a - mg.b; parts.push(Math.abs(d) < 0.2 ? (EN ? 'the operating margin was about the same' : 'rörelsemarginalen var ungefär densamma') : EN ? `the operating margin ${d > 0 ? 'rose' : 'fell'} ${bn(Math.abs(d), 1)} percentage points` : `rörelsemarginalen ${d > 0 ? 'steg' : 'sjönk'} ${bn(Math.abs(d), 1)} procentenheter`); }
+  if (e.a != null && e.b > 0 && e.a > 0) { const d = (e.a / e.b - 1) * 100; parts.push(Math.abs(d) < 0.5 ? (EN ? 'earnings per share were about unchanged' : 'vinsten per aktie var ungefär oförändrad') : EN ? `earnings per share ${d > 0 ? 'rose' : 'fell'} ${bn(Math.abs(d), 1)} %` : `vinsten per aktie ${d > 0 ? 'ökade' : 'minskade'} ${bn(Math.abs(d), 1)} %`); }
+  else if (e.a != null && e.b != null && (e.a <= 0) !== (e.b <= 0)) parts.push(e.a > 0 ? (EN ? 'the company went from a loss to a profit per share' : 'bolaget gick från förlust till vinst per aktie') : (EN ? 'the company went from a profit to a loss per share' : 'bolaget gick från vinst till förlust per aktie'));
+  if (!parts.length) return '';
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${EN ? 'and' : 'och'} ${parts.at(-1)}` : parts[0];
+  return (EN ? 'In short: ' : 'Kort sagt: ') + list + (EN ? ' compared with the same quarter a year earlier.' : ' jämfört med samma kvartal året innan.');
+};
 const bChange = (m, a, b) => {
   if (a == null || b == null) return null;
   if (B_MET[m]?.pp) { const d = a - b; return { t: `${d >= 0 ? '+' : '−'}${bn(Math.abs(d), 1)} ${EN ? 'pp' : 'procentenheter'}`, v: d }; }
@@ -2813,7 +2828,8 @@ function bRapporter(panel, ctx) {
     if (has && rep.kvartal?.length) {
       const q = rep.kvartal[rep.kvartal.length - 1];
       const tiles = ['oms', 'marg', 'eps', 'fcf'].map((m) => { const y = bYoY(rep.kvartal, q, B_MET[m].f); const chg = bChange(m, y.a, y.b); return `<div><span class="b-mini-k">${esc(B_MET[m].n)}${tip(B_MET[m].k)}</span><b class="num">${bMiss(y.a == null ? null : B_MET[m].fmt(y.a, c))}</b><span class="small num ${chg ? bTone(chg.v) : 'faint'}">${chg ? `${esc(chg.t)} ${EN ? 'vs' : 'mot'} ${esc(bQ(y.prev))}` : (y.prev ? 'Jämförelse saknas' : 'Samma kvartal i fjol saknas')}</span></div>`; }).join('');
-      h += `<div class="b-grid">${bCard('c9', `<div class="b-tiles5">${tiles}</div><p class="b-src">Jämfört med samma kvartal året innan. Marginaler jämförs i procentenheter. Källa: ${esc(rep.kalla)}.</p>`)}${nextCard}</div>`;
+      const say = repSay(rep.kvartal, q);
+      h += `<div class="b-grid">${bCard('c9', `<div class="b-tiles5">${tiles}</div>${say ? `<p class="rep-say">${esc(say)}</p>` : ''}<p class="b-src">Jämfört med samma kvartal året innan. Marginaler jämförs i procentenheter. Källa: ${esc(rep.kalla)}.</p>`)}${nextCard}</div>`;
     } else h += `<div class="b-grid">${bCard('c9', bErr(rep, 'Datakällan har inga kvartalssiffror för bolaget.'))}${nextCard}</div>`;
     // Kvartal
     h += bH('02', 'Kvartal för kvartal', has && rep.kvartal?.length ? `${rep.kvartal.length} senaste kvartalen som finns i datakällan` : '', 'p2');
@@ -3651,6 +3667,11 @@ const ORD = {
   'Direktavkastning': 'Utdelningen per år i procent av aktiekursen. 3 % betyder ungefär 3 kr per år för varje 100 kr du äger, om utdelningen ligger kvar.',
   'MA50': 'Glidande medelvärde 50 dagar: snittet av de senaste 50 börsdagarnas stängningskurser. Visar trenden på kort sikt.',
   'MA200': 'Glidande medelvärde 200 dagar: snittet av de senaste 200 börsdagarnas stängningskurser, ungefär ett år. Visar den långa trenden.',
+  'Insatt': 'Summan av det du betalat för dina köp, med courtage om du skrivit in det. Köp utan belopp räknas inte med.',
+  'Sedan köp': 'Hur mycket portföljen är värd nu jämfört med det du satt in, i kronor och procent. Sålda aktier och utdelningar räknas inte med.',
+  'Väntad utdelning': 'Vad dina aktier väntas dela ut det kommande året om bolagen betalar samma som senast, omräknat till kronor med dagens växelkurs. Utländsk källskatt är inte avdragen.',
+  'ISK-skatt': 'På investeringssparkonto och kapitalförsäkring betalar du en schablonskatt varje år i stället för skatt på vinst. Från 2026 är de första 300 000 kronorna, räknat på alla dina konton tillsammans, skattefria.',
+  'Riskvakten': 'Säger till när något ändras i aktier du äger eller bevakar: riskkollen, insynsaffärer, blankning, rapporter och utdelningar. Den beskriver vad som hänt, aldrig vad du ska göra.',
   'Mot OMXS30': 'Hur din tidsviktade avkastning sedan första köpet står sig mot Stockholmsbörsens 30 största bolag (OMXS30) under samma tid, i procentenheter. I diagrammet ser du också vad pengarna hade varit värda i kronor om du satt in dem i OMXS30 samma dagar. Indexet räknas utan utdelningar.',
   'Tidsviktad avkastning': 'Avkastningen räknad dag för dag utan dina insättningar, så att nya köp inte ser ut som vinst. Det är samma sätt som fonder redovisar sin avkastning på. Per år visas när du har minst ett års historik.',
   'Volatilitet': 'Hur mycket kursen brukar svänga, räknat som ett årstal i procent. 20 % betyder att kursen under ett normalt år kan röra sig ungefär 20 % upp eller ner från snittet. Räknat från dagliga stängningskurser.',
@@ -3963,7 +3984,7 @@ async function deleteAccount() {
   const res = await fetch(c.url + '/rest/v1/rpc/delete_my_account', { method: 'POST', headers: { apikey: c.anon, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: '{}' });
   if (res.status === 404) throw Object.assign(new Error('saknas'), { code: 'missing' });
   if (!res.ok) throw new Error('Radering misslyckades (' + res.status + ')');
-  for (const k of ['mk-session', 'mk-sync-user', WKEY, LKEY, 'mk-larm-skickat', 'mk-onboarded', NKEY, 'mk-portfolj', 'mk-ova', KKEY, 'mk-kalender', 'mk-anteckningar', 'mk-ritningar']) { try { localStorage.removeItem(k); } catch { /* privat läge */ } }
+  for (const k of ['mk-session', 'mk-sync-user', WKEY, LKEY, 'mk-larm-skickat', 'mk-onboarded', NKEY, 'mk-portfolj', 'mk-ova', KKEY, PRKEY, 'mk-kalender', 'mk-anteckningar', 'mk-ritningar']) { try { localStorage.removeItem(k); } catch { /* privat läge */ } }
   ACC.session = null; ACC.user = null; writeLS('mk-user', null);
 }
 /* ================= Delbild per bolag ================= */
@@ -4381,6 +4402,41 @@ function ddPanelHTML() {
     <div class="chips p-bors" id="dd-bors"></div></div>
   <div id="dd-body">${loading('Räknar på din dag …')}</div>`;
 }
+/* ================= ISK-skattekollen =================
+   Schablonskatt på ISK och kapitalförsäkring. Skattefri nivå och schablonränta per inkomstår (statslåneräntan 30 nov året innan + 1 procentenhet).
+   Källor: Skatteverket, Riksgälden. Uppdateras när statslåneräntan för nästa år är fastställd. */
+const ISK_REG = { 2025: { fri: 150000, ranta: 2.96 }, 2026: { fri: 300000, ranta: 3.55 } };
+const iskYear = () => { const y = new Date().getFullYear(); const yr = ISK_REG[y] ? y : Math.max(...Object.keys(ISK_REG).map(Number)); return { y, yr, ...ISK_REG[yr] }; };
+function iskCalc(belopp) { const R = iskYear(); const skattas = Math.max(0, belopp - R.fri); const intakt = skattas * R.ranta / 100; return { ...R, belopp, skattas, intakt, skatt: intakt * 0.3 }; }
+function drawIsk(pd) {
+  const el = $('#pf-isk'); if (!el) return;
+  const egen = Number(getProfil().isk); const harEgen = Number.isFinite(egen) && egen >= 0 && getProfil().isk != null;
+  const fran = pd?.tot ? Math.round(pd.tot) : null;
+  const bel = harEgen ? egen : fran;
+  if (bel == null) { el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing, write the amount yourself below.' : 'Kurserna saknas. Skriv beloppet själv nedan.'}</p>${iskForm(null, false)}`; return; }
+  const r = iskCalc(bel); const k = (v) => `${nf(Math.round(v), 0)} kr`;
+  const friDel = Math.min(bel, r.fri); const w = bel > 0 ? (friDel / bel) * 100 : 100;
+  el.innerHTML = `<div class="isk">
+    <div class="isk-l">
+      <div class="isk-big"><b class="num">${k(r.skatt)}</b><span class="small muted">${r.skatt >= 1 ? `${EN ? 'about' : 'ungefär'} ${k(r.skatt / 12)} ${EN ? 'per month' : 'i månaden'}` : (EN ? `No tax: under ${k(r.fri)}` : `Ingen skatt: under ${k(r.fri)}`)}</span></div>
+      <div class="isk-bar" aria-hidden="true"><i style="width:${w.toFixed(1)}%"></i><i class="t" style="width:${(100 - w).toFixed(1)}%"></i></div>
+      <div class="isk-bl small"><span><i class="d up-bg"></i>${EN ? 'Tax free' : 'Skattefritt'} ${k(friDel)}</span>${r.skattas > 0 ? `<span><i class="d acc-bg"></i>${EN ? 'Taxed' : 'Beskattas'} ${k(r.skattas)}</span>` : ''}</div>
+      <div class="b-kv"><span>${EN ? 'Total on ISK and endowment insurance' : 'Totalt på ISK och kapitalförsäkring'}</span><b class="num">${k(bel)}</b></div>
+      <div class="b-kv"><span>${EN ? 'Tax free amount' : 'Skattefri nivå'} ${r.yr}</span><b class="num">${k(r.fri)}</b></div>
+      <div class="b-kv"><span>${EN ? 'Standard income' : 'Schablonintäkt'} (${nf(r.ranta, 2)} % ${EN ? 'of' : 'av'} ${k(r.skattas)})</span><b class="num">${k(r.intakt)}</b></div>
+      <div class="b-kv"><span>${EN ? 'Tax, 30 % of the standard income' : 'Skatt, 30 % av schablonintäkten'}</span><b class="num">${k(r.skatt)}</b></div>
+    </div>
+    <div class="isk-r">${iskForm(bel, harEgen, fran)}
+      <p class="b-src">${r.yr !== r.y ? (EN ? `The rate for ${r.y} is not set yet, the figures use ${r.yr}. ` : `Skatten för ${r.y} är inte fastställd än, siffrorna gäller ${r.yr}. `) : ''}${EN ? 'The Swedish Tax Agency uses the average of the value at the start of each quarter plus deposits during the year, so the final tax can differ. The tax free amount applies to all your ISK and endowment insurance together. Not tax advice.' : 'Skatteverket räknar på ett snitt av värdet vid varje kvartals början plus det du sätter in under året, så den slutliga skatten kan bli en annan. Den skattefria nivån gäller alla dina ISK och kapitalförsäkringar tillsammans. Ingen skatterådgivning.'}</p></div>
+  </div>`;
+}
+const iskForm = (bel, harEgen, fran) => `<label class="field isk-in"><span>${EN ? 'Total on ISK and endowment insurance, all banks' : 'Totalt på ISK och kapitalförsäkring, alla banker'}</span><span class="isk-inp"><input type="text" inputmode="numeric" data-isk value="${bel != null ? nf(Math.round(bel), 0) : ''}" aria-label="${EN ? 'Amount in SEK' : 'Belopp i kronor'}"><span class="muted">kr</span></span></label>
+  <div class="chips isk-ch"><button type="button" class="chip-btn" data-iskfran aria-pressed="${!harEgen}" ${fran == null ? 'disabled' : ''}>${EN ? 'Use my portfolio' : 'Ta från min portfölj'}${fran != null ? ` · ${nf(fran, 0)} kr` : ''}</button></div>
+  <p class="small muted" style="margin:0">${harEgen ? (EN ? 'You have written your own amount. It is saved on your account.' : 'Du har skrivit ett eget belopp. Det sparas på ditt konto.') : (EN ? 'Taken from your portfolio here. Have ISK at other banks or holdings outside ISK? Write the right amount.' : 'Hämtat från portföljen här. Har du ISK hos andra banker, eller innehav som inte ligger på ISK? Skriv rätt belopp.')}</p>`;
+document.addEventListener('change', (e) => { const i = e.target.closest?.('[data-isk]'); if (!i) return; const v = Number(String(i.value).replace(/[^\d]/g, '')); if (!String(i.value).trim()) setProfil({ isk: null }); else if (Number.isFinite(v)) setProfil({ isk: v }); drawIsk(PF_LAST.pd); });
+document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-iskfran]')) return; setProfil({ isk: null }); drawIsk(PF_LAST.pd); });
+const PF_LAST = { pd: null };
+
 function viewPortfolj() {
   const tab = pfTab();
   const P = (k, inner) => `<div class="p-panel" data-ppanel="${k}" ${k === tab ? '' : 'hidden'}>${inner}</div>`;
@@ -4411,6 +4467,7 @@ function viewPortfolj() {
     ${C('c5', `${H(EN ? 'Return per period' : 'Avkastning per period', S(EN ? 'time-weighted, without deposits' : 'tidsviktad, utan insättningar'))}<div id="pf-perf">${loading()}</div>`)}
     ${C('c4', `${H(EN ? 'What made the profit' : 'Vad har gett vinsten', S(EN ? 'since purchase, SEK' : 'sedan köp, kr'))}<div id="pf-contr">${loading()}</div>`)}
     ${C('c3', `${H(EN ? 'Allocation' : 'Fördelning')}<div class="b-segc" role="tablist" aria-label="Fördelning" id="pf-aseg">${[['bransch', 'Bransch'], ['land', 'Land'], ['valuta', 'Valuta'], ['innehav', 'Innehav']].map(([k, t]) => `<button role="tab" type="button" data-pfalloc="${k}" aria-selected="${k === 'bransch'}">${t}</button>`).join('')}</div><div id="pf-alloc">${loading()}</div>`)}
+    ${C('c12', `<div class="b-ch"><h2 class="b-lbl">${EN ? 'ISK tax' : 'ISK-skatt'} ${iskYear().yr}${tip('ISK-skatt')}</h2><span class="small faint">${EN ? 'estimate' : 'uppskattning'}</span></div><div id="pf-isk">${loading()}</div>`)}
     ${C('c12', `${H(EN ? 'Holdings' : 'Innehav', S(EN ? 'Sorted by value · tap to open the company' : 'Sorterat efter värde · tryck för att öppna bolaget'))}<div id="pf-ovtable">${loading('Hämtar kurser …')}</div>`)}
   </div>`)}
   ${P('dagen', ddPanelHTML())}
@@ -4953,7 +5010,7 @@ function mountPortfolj() {
       $('#pf-tot').textContent = '0 kr'; $('#pf-day').textContent = ''; $('#pf-sub').textContent = EN ? 'No purchases yet' : 'Inga köp än';
       $('#pf-sum').innerHTML = statsHTML([['Insatt', '0 kr'], ['Sedan köp', '–'], ['Per år', '–'], ['Riskkoll', '–']]);
       const empty = `<div class="empty">Du har inga köp inlagda än. Gå till <button type="button" class="linkbtn" data-pfgo="kop" data-pffocus="pf-q">Köp och sälj</button> och sök fram aktien du köpte, eller importera en fil från Avanza eller Nordnet.${locked() ? `<div class="chips" style="justify-content:center;margin-top:12px">${demoBtn(EN ? 'Or show an example portfolio' : 'Eller visa en exempelportfölj')}</div>` : ''}</div>`;
-      for (const id of ['#pf-tl', '#pf-ins', '#pf-perf', '#pf-contr', '#pf-alloc', '#pf-ovtable', '#pf-htable', '#pf-list', '#pf-risk', '#pf-news', '#pf-week', '#pf-ncount', '#pf-ahead', '#pf-kal', '#pf-utd', '#pf-utdm', '#pf-kalh', '#pf-txn']) { const el = $(id); if (el) el.innerHTML = id === '#pf-ovtable' || id === '#pf-txn' ? empty : `<p class="b-note">${EN ? 'Shown when you have added your first purchase.' : 'Visas när du har lagt in ditt första köp.'}</p>`; }
+      for (const id of ['#pf-isk', '#pf-tl', '#pf-ins', '#pf-perf', '#pf-contr', '#pf-alloc', '#pf-ovtable', '#pf-htable', '#pf-list', '#pf-risk', '#pf-news', '#pf-week', '#pf-ncount', '#pf-ahead', '#pf-kal', '#pf-utd', '#pf-utdm', '#pf-kalh', '#pf-txn']) { const el = $(id); if (el) el.innerHTML = id === '#pf-ovtable' || id === '#pf-txn' ? empty : `<p class="b-note">${EN ? 'Shown when you have added your first purchase.' : 'Visas när du har lagt in ditt första köp.'}</p>`; }
       $('#pf-side').innerHTML = ''; $('#pf-nchips').innerHTML = ''; $('#pf-txn-s').textContent = ''; $('#pf-utdtot').textContent = '';
       if (panelOpen('dagen')) { loaded.dagen = true; mountDinDag(); }
       return;
@@ -4976,13 +5033,13 @@ function mountPortfolj() {
     $('#pf-live').textContent = `Live · ${clock(new Date().toISOString())}`;
     const extra = {};
     const sumStats = () => statsHTML([
-      ['Insatt', kandaInsatt ? sekBig(insatt) : null, first ? `${EN ? 'since' : 'sedan'} ${new Date(first).toLocaleDateString(L, { month: 'short', year: 'numeric' })}${okanda ? ` · ${okanda} ${EN ? 'without amount' : 'utan belopp'}` : ''}` : ''],
-      ['Sedan köp', vinst != null ? krDiff(vinst) : null, vinst != null && insatt ? `<span class="${tone(vinst)}">${pctDiff((vinst / insatt) * 100)}</span>` : '', null, tone(vinst)],
+      ['Insatt', kandaInsatt ? sekBig(insatt) : null, first ? `${EN ? 'since' : 'sedan'} ${new Date(first).toLocaleDateString(L, { month: 'short', year: 'numeric' })}${okanda ? ` · ${okanda} ${EN ? 'without amount' : 'utan belopp'}` : ''}` : '', 'Insatt'],
+      ['Sedan köp', vinst != null ? krDiff(vinst) : null, vinst != null && insatt ? `<span class="${tone(vinst)}">${pctDiff((vinst / insatt) * 100)}</span>` : '', 'Sedan köp', tone(vinst)],
       [extra.py?.k || 'Per år', extra.py?.v ?? null, extra.py?.s ?? (EN ? 'Calculating …' : 'Räknar …'), 'Tidsviktad avkastning', extra.py?.c || ''],
       ['Mot OMXS30', extra.cmp ?? null, extra.cmpS ?? (EN ? 'Calculating …' : 'Räknar …'), 'Mot OMXS30', extra.cmpTone || '', null, extra.cmpVis || ''],
       ['Riskkoll', risk != null ? `${nf(risk, 1)} / 10` : null, lv ? `<span class="${lv.c}">${lv.t}</span>` : '', 'Riskkoll', lv ? lv.c : '', 'risk', risk != null ? c2Meter(risk) : ''],
       ['Volatilitet', extra.vol ?? null, extra.volS ?? (EN ? 'Calculating …' : 'Räknar …'), 'Volatilitet', '', 'risk'],
-      ['Utdelning', extra.utd ?? null, extra.utdS ?? (EN ? 'Calculating …' : 'Räknar …'), null, '', 'kalender']
+      ['Utdelning', extra.utd ?? null, extra.utdS ?? (EN ? 'Calculating …' : 'Räknar …'), 'Väntad utdelning', '', 'kalender']
     ]);
     const paintStats = () => { if ($('#pf-sum')) $('#pf-sum').innerHTML = sumStats(); };
     paintStats();
@@ -5085,6 +5142,7 @@ function mountPortfolj() {
       paintStats();
     });
     drawKalender();
+    PF_LAST.pd = pd; drawIsk(pd);
     timeline();
     if (pfTab() === 'risk') drawRisk(); if (panelOpen('dagen')) { loaded.dagen = true; mountDinDag(); } if (panelOpen('nyheter')) { loaded.news = true; loadNews(); }
   };
@@ -5516,6 +5574,7 @@ function applyCloud(d) {
     if (cloud) writeLS(WKEY, first && Array.isArray(own) ? [...new Set([...cloud, ...own])].slice(0, 60) : cloud);
     if (!skip('larm') && d.larm && typeof d.larm === 'object') writeLS(LKEY, first ? { ...d.larm, ...getLarm() } : d.larm);
     if (!skip('koll') && d.koll && typeof d.koll === 'object') writeLS(KKEY, d.koll);
+    if (!skip('profil') && d.profil && typeof d.profil === 'object') writeLS(PRKEY, first ? { ...d.profil, ...getProfil() } : d.profil);
     for (const [k, f] of [['mk-anteckningar', 'anteckningar'], ['mk-ritningar', 'ritningar']]) if (!skip(f) && d[f] && typeof d[f] === 'object') writeLS(k, first ? { ...d[f], ...readLS(k, {}) } : d[f]);
     if (first && getPort().some((b) => b.demo)) writeLS(PKEY, getPort().filter((b) => !b.demo));
     if (!skip('portfolj') && Array.isArray(d.portfolj)) {
@@ -5532,7 +5591,7 @@ function applyCloud(d) {
     }
   } finally { SYNCING = false; }
   for (const f of Object.values(FIELD)) if (!skip(f) && d[f] !== undefined) SNAP[f] = clone(d[f]);
-  writeLS('mk-sync-user', ACC.user.id);
+  writeLS('mk-sync-user', ACC.user.id); applyProfil();
   if (first || (!cloud && !skip('bevakning'))) { for (const f of Object.values(FIELD)) DIRTY.add(f); saveCloud(); }
   ACC.loadedAt = Date.now();
 }
@@ -5542,7 +5601,7 @@ const cloudData = () => {
   const syms = [...new Set([...watch, ...port.map((x) => x.sym), ...Object.keys(ova?.innehav || {})])];
   // Tabellen rymmer hela historiken. Kontots metadata hålls liten, därför bara de senaste 40 affärerna där.
   const hist = (ova?.historik || []).slice(ACC.table ? -1000 : -40);
-  return { bevakning: watch, larm: getLarm(), koll: readLS(KKEY, {}), anteckningar: readLS('mk-anteckningar', {}), ritningar: readLS('mk-ritningar', {}), portfolj: port, ...(ova ? { ova: { ...ova, historik: hist } } : {}), namn: Object.fromEntries(syms.map((x) => [x, nameOf(x)])) };
+  return { bevakning: watch, larm: getLarm(), koll: readLS(KKEY, {}), profil: getProfil(), anteckningar: readLS('mk-anteckningar', {}), ritningar: readLS('mk-ritningar', {}), portfolj: port, ...(ova ? { ova: { ...ova, historik: hist } } : {}), namn: Object.fromEntries(syms.map((x) => [x, nameOf(x)])) };
 };
 async function saveNow() {
   if (!ACC.user) return;
@@ -5634,6 +5693,13 @@ function goAfterLogin() {
 }
 const authErr = (e) => AUTH_ERR[e?.code] || (e?.status === 400 ? 'Kontrollera uppgifterna och prova igen.' : 'Det gick inte att nå inloggningen just nu.');
 
+const PR_TABS = [['notiser', 'Notiser', 'Notifications'], ['utseende', 'Utseende', 'Appearance'], ['konto', 'Konto', 'Account'], ['uppgifter', 'Mina uppgifter', 'My data']];
+const PR_STIL = [['lang', 'Långsiktig', 'Long term'], ['utd', 'Utdelningar', 'Dividends'], ['tillv', 'Tillväxt', 'Growth'], ['lar', 'Lär mig fortfarande', 'Still learning'], ['se', 'Mest svenska bolag', 'Mostly Swedish companies'], ['index', 'Nära index', 'Close to the index']];
+const PR_FARG = ['#FF7A33', '#4CC38A', '#5B8DEF', '#B48CF2', '#F2C14E', '#E8EAED'];
+const prColor = () => (PR_FARG.includes(getProfil().farg) ? getProfil().farg : PR_FARG[0]);
+function applyProfil() { document.documentElement.style.setProperty('--av-c', prColor()); }
+applyProfil();
+
 function viewKonto() {
   if (locked()) {
     return `<div class="auth-wrap">
@@ -5648,10 +5714,10 @@ function viewKonto() {
   return `
   ${topbar([['Översikt', '/oversikt'], [ACC.user ? 'Mitt konto' : 'Logga in', '/konto']])}
   <div class="stack" style="gap:6px">
-    <span class="eyebrow">Spara din bevakning och dina prislarm på alla enheter</span>
-    <h1 class="title">${ACC.user ? 'Mitt konto' : 'Logga in'}</h1>
+    ${ACC.user ? '' : '<span class="eyebrow">Spara din bevakning och dina prislarm på alla enheter</span>'}
+    <h1 class="title">${ACC.user ? (EN ? 'My profile' : 'Min profil') : 'Logga in'}</h1>
   </div>
-  <div id="konto" style="max-width:520px">${loading('Hämtar …')}</div>
+  <div id="konto" style="${ACC.user ? '' : 'max-width:520px'}">${loading('Hämtar …')}</div>
   ${footer()}`;
 }
 
@@ -5678,23 +5744,67 @@ async function mountKonto() {
     return;
   }
   if (ACC.user) {
-    const n = getWatch().length; const l = Object.keys(getLarm()).length;
-    box.innerHTML = `<div class="card stack" style="gap:16px;padding:26px">
-      <div style="display:flex;align-items:center;gap:14px"><span class="avatar" style="width:52px;height:52px;font-size:16px">${firstName() ? esc(initials()) : svg('user', 22)}</span><div><div style="font-weight:500">${esc(fullName() || ACC.user.email)}</div><div class="small muted">${esc(ACC.user.email)}</div></div></div>
-      <form class="stack" style="gap:8px" data-nameform><label class="field"><span>Namn</span><input name="name" type="text" maxlength="60" autocomplete="name" value="${esc(fullName())}" required></label><div style="display:flex;gap:10px;align-items:center"><button class="btn ghost small" type="submit">Spara namn</button><span class="small muted" data-namemsg role="status"></span></div></form>
-      <div class="statbar" style="padding:0"><div class="stat"><span class="small muted">Bevakar</span><span class="num">${n} st</span></div><div class="stat"><span class="small muted">Prislarm</span><span class="num">${l} st</span></div></div>
-      <p class="small muted" style="margin:0">Din bevakning och dina larm sparas på kontot och syns när du loggar in på mobilen eller datorn.</p>
-      <div class="chips"><a class="btn" href="/bevakning" data-link>Till bevakningen</a><button class="btn ghost" type="button" data-logout>Logga ut</button>${installHTML()}</div></div>
-    <div class="card stack" style="gap:12px;padding:22px 26px;margin-top:16px">
-      <span class="label-up">Veckobrev och notiser</span>
-      ${ACC.table ? `<label class="imp-opt"><input type="checkbox" data-veckobrev ${ACC.veckobrev ? 'checked' : ''}> Skicka ett mejl varje fredag kl 18 om hur min vecka har gått och vad som händer veckan som kommer</label><p class="small muted" style="margin:0" data-vbmsg>Mejlet går till ${esc(ACC.user.email)}. Du kan stänga av det när du vill.</p>` : '<p class="small muted" style="margin:0">Veckobrevet går att slå på så snart det är aktiverat på sidan.</p>'}
-      ${kollSettings()}<div class="notify-bar">${svg('bell', 18)}<span class="grow small" data-knst>${notifyState() === 'granted' ? 'Notiser är på i den här webbläsaren.' : notifyState() === 'denied' ? 'Notiser är blockerade i webbläsaren. Du kan tillåta dem i webbläsarens inställningar för sidan.' : notifyState() === 'unsupported' ? 'Den här webbläsaren stöder inte notiser. På iPhone fungerar de när Finanskollen ligger på hemskärmen.' : 'Slå på notiser så säger vi till direkt.'}</span>${notifyState() === 'default' ? '<button class="btn small" type="button" data-knotify>Slå på notiser</button>' : ''}</div>
-    </div>
-    <div class="card stack" style="gap:10px;padding:22px 26px;margin-top:16px">
-      <span class="label-up">Dina uppgifter</span>
-      <p class="small muted" style="margin:0">Vi sparar din e-post, ditt namn, din bevakning, dina prislarm och dina portföljer. <a href="/integritet" data-link>Läs mer</a></p>
-      <button class="linkbtn small danger-link" type="button" data-delete>Radera mitt konto</button>
+    const n = getWatch().length; const l = Object.keys(getLarm()).length; const nt = Object.values(readLS('mk-anteckningar', {}) || {}).reduce((x, v) => x + (Array.isArray(v) ? v.length : v ? 1 : 0), 0);
+    const pr = getProfil(); const tab = PR_TABS.some((t) => t[0] === params.get('flik')) ? params.get('flik') : 'notiser';
+    const since = ACC.user.created_at ? new Date(ACC.user.created_at).toLocaleDateString(L, { month: 'long', year: 'numeric' }) : '';
+    const tg = (attr, on, label, sub) => `<label class="pr-tg"><span><b>${label}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</span><input type="checkbox" ${attr} ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
+    const notifyTxt = notifyState() === 'granted' ? (EN ? 'Notifications are on in this browser.' : 'Notiser är på i den här webbläsaren.') : notifyState() === 'denied' ? (EN ? 'Notifications are blocked in the browser. You can allow them in the browser settings for the site.' : 'Notiser är blockerade i webbläsaren. Du kan tillåta dem i webbläsarens inställningar för sidan.') : notifyState() === 'unsupported' ? (EN ? 'This browser does not support notifications. On iPhone they work when Finanskollen is on the home screen.' : 'Den här webbläsaren stöder inte notiser. På iPhone fungerar de när Finanskollen ligger på hemskärmen.') : (EN ? 'Turn on notifications and we tell you right away.' : 'Slå på notiser så säger vi till direkt.');
+    box.innerHTML = `<div class="pr">
+      <aside class="b-card pr-card">
+        <span class="pr-av" id="pr-av" style="background:${esc(prColor())}">${firstName() ? esc(initials()) : svg('user', 30)}</span>
+        <div class="pr-name">${esc(fullName() || (EN ? 'Your profile' : 'Din profil'))}</div>
+        <div class="small muted">${since ? `${EN ? 'Member since' : 'Med sedan'} ${esc(since)}` : esc(ACC.user.email)}</div>
+        <div class="pr-sec"><span class="small muted">${EN ? 'How I invest' : 'Så sparar jag'}</span><div class="chips pr-stil">${PR_STIL.map(([k, sv, en]) => `<button type="button" class="chip-btn" data-prstil="${k}" aria-pressed="${(pr.stil || []).includes(k)}">${EN ? en : sv}</button>`).join('')}</div></div>
+        <div class="pr-sec"><span class="small muted">${EN ? 'How much risk I want' : 'Hur mycket risk jag vill ha'}</span>
+          <input type="range" class="pr-risk" min="1" max="10" step="1" value="${pr.risk || 5}" data-prrisk aria-label="${EN ? 'Risk I want, 1 to 10' : 'Risk jag vill ha, 1 till 10'}">
+          <div class="pr-rl small muted"><span>${EN ? 'Calm' : 'Lugnt'}</span><b class="num" id="pr-rv">${pr.risk ? `${pr.risk} ${EN ? 'of' : 'av'} 10` : (EN ? 'Not chosen' : 'Inte valt')}</b><span>${EN ? 'A lot' : 'Mycket'}</span></div>
+          <p class="pr-cmp small" id="pr-cmp">${getPort().length ? (EN ? 'Comparing with your portfolio …' : 'Jämför med din portfölj …') : (EN ? 'Add your holdings to compare with your portfolio.' : 'Lägg in dina innehav så jämför vi med din portfölj.')}</p></div>
+        <div class="pr-stats"><a href="/bevakning" data-link><b class="num">${n}</b><span class="small muted">${EN ? 'watched' : 'bevakar'}</span></a><a href="/bevakning" data-link><b class="num">${l}</b><span class="small muted">${EN ? 'price alerts' : 'prislarm'}</span></a><span><b class="num">${nt}</b><span class="small muted">${EN ? 'notes' : 'anteckningar'}</span></span></div>
+        <p class="small faint" style="margin:0">${EN ? 'Only you see this. It is used to show your own profile, never to suggest stocks.' : 'Bara du ser det här. Det används för att visa din egen profil, aldrig för att föreslå aktier.'}</p>
+      </aside>
+      <div class="pr-main">
+        <div class="b-segc pr-tabs" role="tablist" aria-label="${EN ? 'Profile' : 'Profil'}">${PR_TABS.map(([k, sv, en]) => `<button type="button" role="tab" data-prtab="${k}" aria-selected="${k === tab}">${EN ? en : sv}</button>`).join('')}</div>
+        <section class="b-card pr-p" data-prp="notiser" ${tab === 'notiser' ? '' : 'hidden'}>
+          <h2 class="b-lbl">${EN ? 'What you get from us' : 'Det du får från oss'}</h2>
+          ${tg('data-prdagsbrev', pr.dagsbrev === true, EN ? 'Today’s portfolio letter' : 'Dagens portföljbrev', EN ? 'An email after the Stockholm close: what your portfolio did and why' : 'Ett mejl när Stockholmsbörsen stängt: vad portföljen gjorde och varför')}
+          ${tg('data-prvakt', pr.vakt !== false, 'Riskvakten', EN ? 'Shown on the overview and in the daily letter' : 'Visas på Översikt och i dagens portföljbrev')}
+          ${ACC.table ? tg('data-veckobrev', ACC.veckobrev, EN ? 'Weekly letter' : 'Veckobrev', EN ? 'Fridays at 18' : 'Fredagar kl 18') : ''}
+          <p class="small muted" style="margin:0" data-vbmsg>${EN ? 'Emails go to' : 'Mejlen går till'} ${esc(ACC.user.email)}.</p>
+          <h3 class="pr-h3">${EN ? 'What Riskvakten tells you about' : 'Vad Riskvakten ska säga till om'}</h3>
+          ${kollSettings()}
+          <div class="notify-bar">${svg('bell', 18)}<span class="grow small" data-knst>${notifyTxt}</span>${notifyState() === 'default' ? `<button class="btn small" type="button" data-knotify>${EN ? 'Turn on notifications' : 'Slå på notiser'}</button>` : ''}</div>
+        </section>
+        <section class="b-card pr-p" data-prp="utseende" ${tab === 'utseende' ? '' : 'hidden'}>
+          <h2 class="b-lbl">${EN ? 'Your colour' : 'Din färg'}</h2><p class="small muted" style="margin:0">${EN ? 'Shown on your profile picture' : 'Syns på din profilbild'}</p>
+          <div class="pr-colors">${PR_FARG.map((c) => `<button type="button" class="pr-col" data-prfarg="${c}" style="background:${c}" aria-pressed="${prColor() === c}" aria-label="${EN ? 'Colour' : 'Färg'} ${c}"></button>`).join('')}</div>
+          <h2 class="b-lbl" style="margin-top:22px">${EN ? 'Appearance' : 'Utseende'}</h2>${themeSwitch(false)}
+          <h2 class="b-lbl" style="margin-top:22px">${EN ? 'Language' : 'Språk'}</h2>${langSwitch()}
+        </section>
+        <section class="b-card pr-p" data-prp="konto" ${tab === 'konto' ? '' : 'hidden'}>
+          <h2 class="b-lbl">${EN ? 'Account' : 'Konto'}</h2>
+          <form class="stack" style="gap:8px" data-nameform><label class="field"><span>${EN ? 'Name' : 'Namn'}</span><input name="name" type="text" maxlength="60" autocomplete="name" value="${esc(fullName())}" required></label><div style="display:flex;gap:10px;align-items:center"><button class="btn ghost small" type="submit">${EN ? 'Save name' : 'Spara namn'}</button><span class="small muted" data-namemsg role="status"></span></div></form>
+          <div class="b-kv"><span>${EN ? 'Email' : 'E-post'}</span><b>${esc(ACC.user.email)}</b></div>
+          <p class="small muted" style="margin:0">${EN ? 'Your watchlist, alerts and portfolio are saved on the account and show up when you log in on your phone or computer.' : 'Din bevakning, dina larm och din portfölj sparas på kontot och syns när du loggar in på mobilen eller datorn.'}</p>
+          <div class="chips"><button class="btn ghost" type="button" data-logout>${EN ? 'Log out' : 'Logga ut'}</button>${installHTML()}</div>
+        </section>
+        <section class="b-card pr-p" data-prp="uppgifter" ${tab === 'uppgifter' ? '' : 'hidden'}>
+          <h2 class="b-lbl">${EN ? 'Your data' : 'Dina uppgifter'}</h2>
+          <p class="small muted" style="margin:0">${EN ? 'We save your email, your name, your watchlist, your price alerts, your portfolio and your profile choices. We never sell them.' : 'Vi sparar din e-post, ditt namn, din bevakning, dina prislarm, din portfölj och dina val på profilen. Vi säljer dem aldrig.'} <a href="/integritet" data-link>${EN ? 'Read more' : 'Läs mer'}</a></p>
+          <button class="linkbtn small danger-link" type="button" data-delete>${EN ? 'Delete my account' : 'Radera mitt konto'}</button>
+        </section>
+      </div>
     </div>`;
+    // Profilens val sparas direkt på kontot
+    box.querySelectorAll('[data-prtab]').forEach((t) => t.addEventListener('click', () => { const k = t.dataset.prtab; box.querySelectorAll('[data-prtab]').forEach((x) => x.setAttribute('aria-selected', String(x === t))); box.querySelectorAll('[data-prp]').forEach((x) => { x.hidden = x.dataset.prp !== k; }); history.replaceState(null, '', `/konto?flik=${k}`); }));
+    box.querySelectorAll('[data-prstil]').forEach((c) => c.addEventListener('click', () => { const on = c.getAttribute('aria-pressed') !== 'true'; c.setAttribute('aria-pressed', String(on)); const st = new Set(getProfil().stil || []); if (on) st.add(c.dataset.prstil); else st.delete(c.dataset.prstil); setProfil({ stil: [...st] }); }));
+    box.querySelectorAll('[data-prfarg]').forEach((c) => c.addEventListener('click', () => { setProfil({ farg: c.dataset.prfarg }); applyProfil(); box.querySelectorAll('[data-prfarg]').forEach((x) => x.setAttribute('aria-pressed', String(x === c))); const a = $('#pr-av'); if (a) a.style.background = c.dataset.prfarg; }));
+    let pfRisk = null;
+    const cmp = () => { const el = $('#pr-cmp'); const v = getProfil().risk; if (!el || pfRisk == null) return; const r = Math.round(pfRisk * 10) / 10;
+      el.innerHTML = !v ? `${EN ? 'Your portfolio has risk check' : 'Din portfölj har riskkoll'} <b class="num">${nf(r, 1)}</b>. ${EN ? 'Choose above to compare.' : 'Välj ovan för att jämföra.'}` : `${EN ? 'Your portfolio has risk check' : 'Din portfölj har riskkoll'} <b class="num ${LV[lvlOf(r)]?.c || ''}">${nf(r, 1)}</b>, ${Math.abs(r - v) <= 1 ? (EN ? 'close to what you chose.' : 'nära det du valt.') : r > v ? (EN ? 'higher than what you chose.' : 'högre än det du valt.') : (EN ? 'lower than what you chose.' : 'lägre än det du valt.')}`; };
+    box.querySelector('[data-prrisk]').addEventListener('input', (e) => { const v = Number(e.target.value); $('#pr-rv').textContent = `${v} ${EN ? 'of' : 'av'} 10`; setProfil({ risk: v }); cmp(); });
+    if (getPort().length) pfData(getPort()).then((pd) => { pfRisk = pd?.risk ?? null; if (pfRisk == null) { const el = $('#pr-cmp'); if (el) el.textContent = EN ? 'The risk check for your portfolio is missing right now.' : 'Riskkollen för din portfölj saknas just nu.'; } else cmp(); }).catch(() => {});
+    box.querySelector('[data-prdagsbrev]').addEventListener('change', (e) => { setProfil({ dagsbrev: e.target.checked }); const m = box.querySelector('[data-vbmsg]'); if (m) m.textContent = e.target.checked ? (EN ? `Done. The first letter comes after the next Stockholm close, to ${ACC.user.email}.` : `Klart! Första brevet kommer när Stockholmsbörsen stängt nästa börsdag, till ${ACC.user.email}.`) : (EN ? 'The daily letter is off.' : 'Dagens portföljbrev är avstängt.'); });
+    box.querySelector('[data-prvakt]').addEventListener('change', (e) => setProfil({ vakt: e.target.checked }));
     box.querySelector('[data-knotify]')?.addEventListener('click', async (e) => { const r = await askNotify(); e.target.remove(); box.querySelector('[data-knst]').textContent = r === 'granted' ? 'Notiser är på i den här webbläsaren.' : 'Notiserna slogs inte på.'; });
     box.querySelector('[data-veckobrev]')?.addEventListener('change', async (e) => {
       const on = e.target.checked; const m = box.querySelector('[data-vbmsg]');
@@ -5890,6 +6000,9 @@ async function checkKoll() {
     ]);
     const seen = new Set(k.sett || []); const firstRun = !k.sett; const blank = { ...(k.blank || {}) }; const risk = { ...(k.risk || {}) };
     const min = Number(k.insynMin ?? 50000); const since = isoDay(Date.now() - 7 * dayMs); const nyaSett = [];
+    // Riskvakten: allt som sägs till om sparas också i en lista som visas på Översikt
+    const logg = Array.isArray(k.logg) ? k.logg.slice() : []; const rapp = { ...(k.rapp || {}) };
+    const larm = (id, typ, sym, rub, txt, href) => { showNotice(rub, txt, href); if (!logg.some((x) => x.id === id)) logg.unshift({ id, typ, sym, rub, txt, href, ts: Date.now() }); };
     const go = (sym) => '/bolag/' + encodeURIComponent(sym);
     for (const f of fi) {
       for (const a of f.affarer) {
@@ -5897,28 +6010,36 @@ async function checkKoll() {
         const id = [f.sym, a.datum, a.person, a.typ, a.volym].join('|'); nyaSett.push(id);
         // Beloppsgränsen gäller affärer i kronor. Affärer i annan valuta eller utan belopp visas alltid.
         const big = !min || a.varde == null || (a.valuta || 'SEK') !== 'SEK' || a.varde >= min;
-        if (!firstRun && big && kollOn(k, f.sym, 'insyn') && !seen.has(id)) showNotice(`Insynsaffär i ${ovName(f.sym)}`, `${tradeTxt(a)}.`, go(f.sym));
+        if (!firstRun && big && kollOn(k, f.sym, 'insyn') && !seen.has(id)) larm('i|' + id, 'insyn', f.sym, `Insynsaffär i ${ovName(f.sym)}`, `${tradeTxt(a)}, ${dag(a.datum)}.`, go(f.sym) + '?flik=insyn');
       }
       const now = f.blank?.summa ?? 0; const prev = blank[f.sym];
-      if (kollOn(k, f.sym, 'blank') && prev != null && now - prev >= 0.5) showNotice(`Blankningen ökar i ${ovName(f.sym)}`, `Nu är ${nf(now, 2)} % av aktierna blankade, upp från ${nf(prev, 2)} %.`, go(f.sym));
+      if (kollOn(k, f.sym, 'blank') && prev != null && now - prev >= 0.5) larm(`b|${f.sym}|${isoDay(Date.now())}`, 'blank', f.sym, `Blankningen ökar i ${ovName(f.sym)}`, `Nu är ${nf(now, 2)} % av aktierna blankade, upp från ${nf(prev, 2)} %.`, go(f.sym) + '?flik=insyn');
       blank[f.sym] = now;
     }
     all.forEach((sym, i) => {
       const p = st[i]?.poang; if (p == null) return; const prev = risk[sym];
-      if (kollOn(k, sym, 'risk') && prev != null && prev !== p) showNotice(`Riskkollen ändrades för ${ovName(sym)}`, `Från ${prev} till ${p} av 10. Se vilken del som ändrades.`, go(sym) + '?flik=risk');
+      if (kollOn(k, sym, 'risk') && prev != null && prev !== p) larm(`r|${sym}|${prev}|${p}|${isoDay(Date.now())}`, 'risk', sym, `Riskkollen ändrades för ${ovName(sym)}`, `Från ${prev} till ${p} av 10${LV[lvlOf(prev)]?.t !== LV[lvlOf(p)]?.t ? `, från ${LV[lvlOf(prev)].t.toLowerCase()} till ${LV[lvlOf(p)].t.toLowerCase()}` : ''}. Se vilken del som ändrades.`, go(sym) + '?flik=risk');
       risk[sym] = p;
     });
     const today = isoDay(Date.now()); const tomorrow = isoDay(Date.now() + dayMs);
     for (const c of kal) {
       if (!c.rapport || (c.rapport !== today && c.rapport !== tomorrow) || !kollOn(k, c.sym, 'rapport')) continue;
       const id = ['rapport', c.sym, c.rapport, c.rapport === today ? 'd' : 'f'].join('|'); nyaSett.push(id);
-      if (!seen.has(id)) showNotice(`${ovName(c.sym)} lämnar rapport ${c.rapport === today ? 'i dag' : 'i morgon'}`, `${c.rapportUppskattad ? 'Datumet är preliminärt. ' : ''}Kursen brukar röra sig mer än vanligt runt rapporter.`, go(c.sym) + '?flik=kalender');
+      if (!seen.has(id)) larm(id, 'rapport', c.sym, `${ovName(c.sym)} lämnar rapport ${c.rapport === today ? 'i dag' : 'i morgon'}`, `${c.rapportUppskattad ? 'Datumet är preliminärt. ' : ''}Kursen brukar röra sig mer än vanligt runt rapporter.`, go(c.sym) + '?flik=kalender');
     }
     const owned = new Set(getPort().map((x) => x.sym));
+    // Ny kvartalsrapport i ett innehav: kort sammanfattning mot samma kvartal året innan
+    if (KOLL_T.some(([t, g]) => t === 'rapport' && k[g] !== false)) {
+      const eq = [...owned].filter((x) => kollOn(k, x, 'rapport')).slice(0, 10);
+      const reps = await Promise.all(eq.map((x) => api(`/api/rapporter?s=${encodeURIComponent(x)}`, 6 * 3600e3).catch(() => null)));
+      eq.forEach((sym, i) => { const q = reps[i]?.kvartal?.at?.(-1); if (!q?.datum) return; const prev = rapp[sym];
+        if (prev && q.datum > prev) larm(`q|${sym}|${q.datum}`, 'rapport', sym, `Ny rapport från ${ovName(sym)}`, repSay(reps[i].kvartal, q) || `Kvartalet som slutade ${bDate(q.datum)}.`, go(sym) + '?flik=rapporter');
+        rapp[sym] = q.datum; });
+    }
     for (const c of kal) {
       if (!c.exUtdelning || c.exUtdelning !== tomorrow || !owned.has(c.sym) || !kollOn(k, c.sym, 'utd')) continue;
       const id = ['utd', c.sym, c.exUtdelning].join('|'); nyaSett.push(id);
-      if (!seen.has(id)) showNotice(`Utdelning i ${ovName(c.sym)} i morgon`, `I morgon handlas ${ovName(c.sym)} utan utdelning${c.utdelningPerAktie ? ` (${bn(c.utdelningPerAktie, 2)} ${cur(c.valuta)} per aktie och år)` : ''}. Du äger aktien.`, go(c.sym) + '?flik=kalender');
+      if (!seen.has(id)) larm(id, 'utd', c.sym, `Utdelning i ${ovName(c.sym)} i morgon`, `I morgon handlas ${ovName(c.sym)} utan utdelning${c.utdelningPerAktie ? ` (${bn(c.utdelningPerAktie, 2)} ${cur(c.valuta)} per aktie och år)` : ''}. Du äger aktien.`, go(c.sym) + '?flik=kalender');
     }
     // Din vecka: en gång per vecka, fredag efter kl 18 till söndag
     const wk = weekKey(); const now = new Date(); const sthlm = localHm('Europe/Stockholm', now);
@@ -5926,7 +6047,9 @@ async function checkKoll() {
       const w = await weekSummary().catch(() => null);
       if (w) { showNotice(`Din vecka: ${krDiff(w.diff)} (${pctDiff(w.pct)})`, [w.top ? `Mest: ${ovName(w.top.sym)} ${krDiff(w.top.kr)}` : '', w.omx != null ? `OMXS30 ${pctDiff(w.omx)}` : ''].filter(Boolean).join('. ') + '.', '/portfolj'); writeLS(KKEY, { ...getKoll(), veckaSett: wk }); }
     }
-    writeLS(KKEY, { ...getKoll(), sett: [...new Set([...nyaSett, ...seen])].slice(0, 400), blank, risk });
+    const cut = Date.now() - 30 * dayMs;
+    writeLS(KKEY, { ...getKoll(), sett: [...new Set([...nyaSett, ...seen])].slice(0, 400), blank, risk, rapp, logg: logg.filter((x) => x.ts >= cut).slice(0, 40) });
+    document.dispatchEvent(new CustomEvent('mk-vakt'));
   } finally { kollRunning = false; }
 }
 const kollSettings = () => { const k = getKoll(); const min = Number(k.insynMin ?? 50000);
@@ -6803,6 +6926,7 @@ function viewOversiktA2() {
     </section>
     <div class="a2-mh"><div><h2 class="b-lbl">${EN ? 'The market right now' : 'Marknaden just nu'}</h2><span class="small muted" id="a2-say"></span></div><a class="b-more" href="/varlden" data-link>${EN ? 'World' : 'Världen'}</a></div>
     <div class="a2-mk" id="a2-mk">${A2_MK.map(([id, s, n]) => `<a class="b-card a2-t" href="/bolag/${encodeURIComponent(s)}" data-link><span class="a2-tn"><b>${esc(n)}</b><b class="num" data-a2d="${esc(s)}"></b></span><span class="small muted a2-ts" data-a2s="${esc(s)}">${esc(a2Mk(id).city)}</span><span class="a2-tsp" data-a2sp="${esc(s)}"></span></a>`).join('')}</div>
+    ${ACC.user ? `<section class="b-card a2-vakt"><div class="b-ch"><h2 class="b-lbl">Riskvakten${tip('Riskvakten')}<span class="pill a2-vn" id="a2-vn" hidden></span></h2><a class="b-more" href="/konto?flik=notiser" data-link>${EN ? 'Settings' : 'Ställ in'}</a></div><div id="a2-vakt">${loading()}</div></section>` : ''}
     <div class="a2-bot">
       <section class="b-card"><div class="b-ch"><h2 class="b-lbl" id="a2-whyh">${EN ? 'Why your portfolio moved today' : 'Därför rörde sig portföljen i dag'}</h2><a class="b-more" href="/portfolj?flik=dagen" data-link>${EN ? 'My portfolio' : 'Min portfölj'}</a></div><div id="a2-why">${loading()}</div></section>
       <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'News about your stocks' : 'Nyheter om dina aktier'}</h2><a class="b-more" href="/nyheter" data-link>${EN ? 'All' : 'Alla'}</a></div><div id="a2-news">${loading(EN ? 'Loading news …' : 'Hämtar nyheter …')}</div></section>
@@ -6811,7 +6935,23 @@ function viewOversiktA2() {
   ${footer()}`;
 }
 
+// Riskvakten på Översikt: det som ändrats i aktier man äger eller bevakar de senaste 14 dagarna
+const VAKT_C = { risk: 'warn', insyn: 'info', blank: 'down', rapport: 'acc', utd: 'up' };
+function drawVakt() {
+  const el = $('#a2-vakt'); if (!el) return;
+  const k = getKoll(); const from = Date.now() - 14 * dayMs; const seenTs = k.vaktSett || 0;
+  const list = (Array.isArray(k.logg) ? k.logg : []).filter((x) => x.ts >= from).slice(0, 6);
+  const nya = list.filter((x) => x.ts > seenTs).length; const b = $('#a2-vn'); if (b) { b.hidden = !nya; b.textContent = `${nya} ${EN ? 'new' : (nya === 1 ? 'ny' : 'nya')}`; }
+  const ago = (t) => { const d = Math.floor((Date.now() - t) / dayMs); return d <= 0 ? `${EN ? 'today' : 'i dag'} ${clock(new Date(t).toISOString())}` : d === 1 ? (EN ? 'yesterday' : 'i går') : `${d} ${EN ? 'days ago' : 'dagar sedan'}`; };
+  if (!mySyms().all.length) { el.innerHTML = `<p class="b-note">${EN ? 'Watch or buy a stock and Riskvakten starts keeping an eye on it.' : 'Bevaka eller lägg in en aktie, så börjar Riskvakten hålla koll på den.'}</p>`; return; }
+  el.innerHTML = list.length ? `<div class="vakt">${list.map((x) => `<a class="vakt-r" href="${esc(x.href || '/oversikt')}" data-link><i class="vakt-d ${VAKT_C[x.typ] || ''}" aria-hidden="true"></i><span class="vakt-t"><b>${esc(x.rub)}</b><span class="small muted">${esc(x.txt)}</span></span><span class="small faint vakt-w">${x.ts > seenTs ? `<span class="pill vakt-ny">${EN ? 'New' : 'Ny'}</span>` : ''}${esc(ago(x.ts))}</span></a>`).join('')}</div>`
+    : `<p class="b-note">${k.sett ? (EN ? 'Nothing has changed in your stocks in the last 14 days. Riskvakten checks the risk check, insider trades, short selling, reports and dividends.' : 'Inget har ändrats i dina aktier de senaste 14 dagarna. Riskvakten håller koll på riskkollen, insynsaffärer, blankning, rapporter och utdelningar.') : (EN ? 'Riskvakten is starting. The first time it saves how things are, then it tells you when something changes.' : 'Riskvakten startar nu. Första gången sparar den hur läget är, sedan säger den till när något ändras.')}</p>`;
+  if (nya) setTimeout(() => { if ($('#a2-vakt')) writeLS(KKEY, { ...getKoll(), vaktSett: Date.now() }); }, 4000);
+}
+document.addEventListener('mk-vakt', drawVakt);
+
 async function mountOversiktA2() {
+  drawVakt(); checkKoll().catch(() => {});
   const port = getPort(); const { all } = mySyms();
   const mkSyms = A2_MK.map((m) => m[1]);
   const newsP = all.length ? getMyNews().catch(() => ({ ok: false, items: [] })) : Promise.resolve({ ok: true, items: [] });
