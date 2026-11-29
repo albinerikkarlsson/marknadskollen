@@ -6900,7 +6900,7 @@ async function mountOversiktA2() {
 // Nästa händelse i kort form
 async function a2Next(all, port) {
   const el = $('#a2-next'); if (!el) return;
-  const set = (t, s) => { el.innerHTML = `<span class="small muted">${EN ? 'Next event' : 'Nästa händelse'}</span><b>${esc(t)}</b>${s ? `<span class="small muted">${esc(s)}</span>` : ''}`; };
+  const set = (t, s) => { el.innerHTML = `<span class="small muted">${EN ? 'Next<span class="a2-lg"> event</span>' : 'Nästa<span class="a2-lg"> händelse</span>'}</span><b>${esc(t)}</b>${s ? `<span class="small muted">${esc(s)}</span>` : ''}`; };
   if (!all.length) { set(EN ? 'Nothing yet' : 'Inget än', EN ? 'Watch stocks or add purchases' : 'Bevaka aktier eller lägg in köp'); return; }
   const kal = await getKalender(all).catch(() => null); if (!$('#a2-next')) return;
   if (!kal) { set(EN ? 'Missing' : 'Saknas', EN ? 'The calendar could not be fetched' : 'Kalendern kunde inte hämtas'); return; }

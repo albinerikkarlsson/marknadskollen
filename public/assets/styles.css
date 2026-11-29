@@ -2801,3 +2801,4 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   .guest-bar .chips { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
   .guest-bar .chips .btn { width: 100%; justify-content: center; }
 }
+@media (max-width: 760px) { .guest-bar { flex-direction: column !important; align-items: stretch !important; } }
