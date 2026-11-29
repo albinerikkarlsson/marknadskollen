@@ -595,7 +595,7 @@ async function mountLanding() {
 
 const minOversikt = () => getPort().length > 0;
 function viewOversikt() {
-  if (minOversikt()) return viewOversiktA2();
+  if (minOversikt()) return viewOversiktF();
   return `
   ${topbar([['Översikt', '/oversikt']])}
   ${visitorHero()}
@@ -672,7 +672,7 @@ function viewOversikt() {
 }
 
 async function mountOversikt() {
-  if (minOversikt()) return mountOversiktA2();
+  if (minOversikt()) return mountOversiktF();
   borsenFill('#bs-box');
   // Nyheter: Sverige först, och finns inga svenska nyheter växlar vi till Världen
   let region = 'se';
@@ -988,7 +988,7 @@ function nRisk5(pd) {
 }
 
 // Kurvan: en linje med yta, streckad nivå (början av dagen eller insatta pengar), nyhetsprickar och värde när man håller över
-function nDraw(el, pts, { base = null, invested = null, money = false, dots = [] }) {
+function nDraw(el, pts, { base = null, invested = null, money = false, dots = [], color = null }) {
   const W = 1000, H = 210;
   const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
   const vals = [...pts.map((p) => p[1]), ...(invested || []).map((p) => p[1]), ...(base != null ? [base] : [])];
@@ -996,7 +996,7 @@ function nDraw(el, pts, { base = null, invested = null, money = false, dots = []
   const X = (t) => ((t - t0) / ((t1 - t0) || 1)) * W; const Y = (v) => (1 - (v - lo) / (hi - lo)) * H;
   const path = (a) => a.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ');
   const last = pts[pts.length - 1][1]; const ref = base != null ? base : invested?.length ? invested[invested.length - 1][1] : pts[0][1];
-  const col = last >= ref ? 'var(--up)' : 'var(--down)';
+  const col = color || (last >= ref ? 'var(--up)' : 'var(--down)');
   const valAt = (t) => { let v = pts[0][1]; for (const p of pts) { if (p[0] <= t) v = p[1]; else break; } return v; };
   el.innerHTML = `<div class="b-chart n-plot" style="--h:${H}px">
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${EN ? 'Portfolio chart' : 'Portföljens kurva'}">
@@ -7122,6 +7122,157 @@ async function mountOversiktA2() {
   };
   $('.a2-hero').addEventListener('click', (e) => { const b = e.target.closest('[data-a2per]'); if (!b) return; per = b.dataset.a2per;
     $('.a2-hero').querySelectorAll('[data-a2per]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    if (per !== '1d' && !ser) pfSeries({ buys: pd.buys, valOf: pd.valOf, quotes: pd.quotes, fxNow: pd.fxNow, tot: pd.tot, insatt: pd.insatt }).then((x) => { ser = x; draw(); }).catch(() => { ser = { error: 'fetch' }; draw(); });
+    draw(); });
+  if (allMissing) msg(EN ? 'The prices could not be fetched right now.' : 'Kurserna kunde inte hämtas just nu.');
+  else { draw(); dayCurve(m).then((c) => { curve = c; if (per === '1d') draw(); }).catch(() => { curve = { error: 'fetch' }; if (per === '1d') draw(); }); }
+}
+
+/* ================= Översikt F1: allt i en kolumn i mitten =================
+   Marknaden i en tunn rad överst. Sedan totalt värde, dagens utveckling, sedan köp, grafen,
+   innehaven med störst rörelse först och vinnare och förlorare bland aktier man äger eller bevakar.
+   Allt räknas från riktiga kurser, och det som saknas skrivs ut som saknat. */
+const OVF_MK = [['^OMX', 'OMXS30'], ['^GSPC', 'S&P 500'], ['^IXIC', 'Nasdaq'], ['USDSEK=X', 'USD/SEK'], ['GC=F', EN ? 'Gold' : 'Guld']];
+const OVF_PER = [['1d', EN ? '1 day' : '1 dag'], ['1w', EN ? '1 week' : '1 vecka'], ['1m', EN ? '1 month' : '1 månad'], ['1y', EN ? '1 year' : '1 år'], ['all', EN ? 'Since start' : 'Sedan start']];
+const ovfAdd = (ymd, n) => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+// Börsens läge i ord, med svensk tid: "Stockholm öppen, stänger 17:30" eller "New York stängd, öppnar i morgon 15:30"
+function ovfStatus(id, q) {
+  const m = a2Mk(id); const s = wStatus(m, q); const { hm, wd, ymd } = wHm(m.tz);
+  const city = EN ? m.id === 'sto' ? 'Stockholm' : 'New York' : m.city;
+  if (s.open) return { open: true, txt: EN ? `${city} open, closes ${s.seClose}` : `${city} öppen, stänger ${s.seClose}` };
+  let day = ymd;
+  if (wd === 'Sat' || wd === 'Sun' || hm >= m.open) { day = ovfAdd(ymd, 1); while ([0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay())) day = ovfAdd(day, 1); }
+  const today = wHm('Europe/Stockholm').ymd;
+  const when = day === today ? '' : day === ovfAdd(today, 1) ? (EN ? 'tomorrow ' : 'i morgon ') : new Date(day + 'T12:00:00Z').toLocaleDateString(L, { weekday: 'long', timeZone: 'UTC' }) + ' ';
+  return { open: false, txt: EN ? `${city} closed, opens ${when}${s.seOpen}` : `${city} stängd, öppnar ${when}${s.seOpen}` };
+}
+const ovfPrice = (v, c) => (v == null ? '–' : c === 'SEK' ? `${kr(v)} ${cur('SEK')}` : c === 'USD' ? `${kr(v)} $` : `${kr(v)} ${esc(c || '')}`);
+
+function viewOversiktF() {
+  return `
+  ${topbar([['Översikt', '/oversikt']])}
+  ${guestBar()}
+  ${installBanner()}
+  <div class="ovf">
+    <div class="b-card ovf-tick" aria-label="${EN ? 'The market' : 'Marknaden'}">
+      <span class="ovf-st" data-ovfst="sto"><i class="ovf-dot"></i><span>Stockholm</span></span>
+      <span class="ovf-st" data-ovfst="nyc"><i class="ovf-dot"></i><span>New York</span></span>
+      <i class="ovf-sep" aria-hidden="true"></i>
+      ${OVF_MK.map(([s, n]) => `<a class="ovf-tk" href="/bolag/${encodeURIComponent(s)}" data-link><span class="muted">${esc(n)}</span><b class="num" data-ovfq="${esc(s)}">…</b></a>`).join('')}
+    </div>
+    <div class="ovf-col">
+      <section class="ovf-hero" aria-label="${EN ? 'Your portfolio' : 'Din portfölj'}">
+        <h1 class="ovf-lbl">${EN ? 'Total value' : 'Totalt värde'}${locked() && isDemo() ? ` <span class="pill outline">${EN ? 'Example' : 'Exempel'}</span>` : ''}</h1>
+        <div class="ovf-val"><b class="num" id="ovf-tot">–</b><span>${cur('SEK')}</span></div>
+        <div class="ovf-day"><span class="ovf-pill num" id="ovf-day">…</span><span class="muted" id="ovf-dayl"></span></div>
+        <div class="ovf-since" id="ovf-since"></div>
+        <div class="ovf-chart"><div id="ovf-chart" class="n-chart">${loading(EN ? 'Loading …' : 'Hämtar kurser …')}</div><div class="b-xt num" id="ovf-axis"></div></div>
+        <div class="ovf-per" role="tablist" aria-label="${EN ? 'Period' : 'Period'}">${OVF_PER.map(([k, l]) => `<button type="button" role="tab" data-ovfper="${k}" aria-selected="${k === '1d'}">${l}</button>`).join('')}</div>
+        <span class="small faint ovf-upd" id="market-status"></span>
+      </section>
+      <section class="b-card ovf-hold"><div class="b-ch"><h2 class="b-lbl">${EN ? 'Your holdings' : 'Dina innehav'}</h2><span class="small muted" id="ovf-holds">${EN ? 'biggest move first' : 'störst rörelse först'}</span></div><div id="ovf-rows">${loading()}</div></section>
+      <div class="ovf-wl">
+        <section class="b-card"><div class="b-ch"><h2 class="b-lbl up" id="ovf-uph">${EN ? 'Up the most today' : 'Upp mest i dag'}</h2><span class="small muted">${EN ? 'owned and watched' : 'äger och bevakar'}</span></div><div id="ovf-up">${loading()}</div></section>
+        <section class="b-card"><div class="b-ch"><h2 class="b-lbl down" id="ovf-dnh">${EN ? 'Down the most today' : 'Ner mest i dag'}</h2><span class="small muted">${EN ? 'owned and watched' : 'äger och bevakar'}</span></div><div id="ovf-dn">${loading()}</div></section>
+      </div>
+    </div>
+  </div>
+  ${footer()}`;
+}
+
+async function mountOversiktF() {
+  // Riskvakten jämför och sparar i bakgrunden även om listan inte visas här
+  checkKoll().catch(() => {});
+  const port = getPort(); const { all } = mySyms(); const owned = new Set(port.map((x) => x.sym));
+  const mkSyms = OVF_MK.map((m) => m[0]);
+  const [quotes, pd] = await Promise.all([getQuotes([...new Set([...mkSyms, ...all])]), pfData(port).catch(() => null)]);
+  if (!$('.ovf')) return;
+  $('#market-status').textContent = quotes.__hamtad ? `${EN ? 'Updated' : 'Uppdaterad'} ${clock(quotes.__hamtad)}` : errText(quotes.__error);
+
+  /* ---- Marknadsraden ---- */
+  for (const id of ['sto', 'nyc']) { const el = document.querySelector(`[data-ovfst="${id}"]`); const st = ovfStatus(id, quotes[id === 'sto' ? '^OMX' : '^GSPC']);
+    el.classList.toggle('on', st.open); el.querySelector('span').textContent = st.txt; }
+  for (const s of mkSyms) { const el = document.querySelector(`[data-ovfq="${CSS.escape(s)}"]`); const q = quotes[s];
+    el.textContent = q?.d1 != null ? pct(q.d1) : (EN ? 'missing' : 'saknas'); el.className = 'num ' + (q?.d1 != null ? tone(q.d1) : 'faint');
+    if (q?.kurs != null) el.closest('a').title = `${kr(q.kurs)}${s === 'GC=F' ? ' $' : s === 'USDSEK=X' ? ' kr' : ''}`; }
+
+  /* ---- Vinnare och förlorare bland aktier man äger eller bevakar, samma börsdag ---- */
+  { const qs = all.map((s) => ({ s, q: quotes[s] })).filter((x) => x.q?.d1 != null && x.q.tid);
+    const days = qs.map((x) => sthlmDay(x.q.tid)).sort(); const ref = days.includes(sthlmDay(Date.now())) ? sthlmDay(Date.now()) : days[days.length - 1];
+    const list = qs.filter((x) => sthlmDay(x.q.tid) === ref);
+    const live = ref === sthlmDay(Date.now());
+    if (!live && ref) { $('#ovf-uph').textContent = EN ? 'Up the most, last trading day' : 'Upp mest senaste börsdagen'; $('#ovf-dnh').textContent = EN ? 'Down the most, last trading day' : 'Ner mest senaste börsdagen'; }
+    const row = (x) => `<a class="ovf-wr" href="/bolag/${encodeURIComponent(x.s)}" data-link><b>${esc(ovName(x.s))}</b><span class="pill">${owned.has(x.s) ? (EN ? 'owned' : 'äger') : (EN ? 'watched' : 'bevakar')}</span><b class="num ${tone(x.q.d1)}">${pct(x.q.d1, 1)}</b></a>`;
+    const up = list.filter((x) => x.q.d1 > 0).sort((a, b) => b.q.d1 - a.q.d1).slice(0, 3);
+    const dn = list.filter((x) => x.q.d1 < 0).sort((a, b) => a.q.d1 - b.q.d1).slice(0, 3);
+    const none = (t) => `<p class="b-note">${t}</p>`;
+    if (!all.length) { const t = EN ? 'Buy or watch stocks and the ones that moved the most show up here.' : 'Lägg in köp eller bevaka aktier, så syns de som rört sig mest här.'; $('#ovf-up').innerHTML = none(t); $('#ovf-dn').innerHTML = none(t); }
+    else if (!list.length) { const t = EN ? 'The prices could not be fetched right now.' : 'Kurserna kunde inte hämtas just nu.'; $('#ovf-up').innerHTML = none(t); $('#ovf-dn').innerHTML = none(t); }
+    else {
+      $('#ovf-up').innerHTML = up.length ? up.map(row).join('') : none(EN ? 'None of your stocks are up.' : 'Ingen av dina aktier har gått upp.');
+      $('#ovf-dn').innerHTML = dn.length ? dn.map(row).join('') : none(EN ? 'None of your stocks are down.' : 'Ingen av dina aktier har gått ner.');
+    } }
+
+  /* ---- Portföljen ---- */
+  const msg = (t) => { const el = $('#ovf-chart'); if (el) el.innerHTML = `<p class="b-note">${esc(t)}</p>`; $('#ovf-axis').innerHTML = ''; };
+  if (!pd) { $('#ovf-day').textContent = EN ? 'Prices missing' : 'Kurser saknas'; msg(EN ? 'The prices could not be fetched right now. Try again in a while.' : 'Kurserna kunde inte hämtas just nu. Prova igen om en stund.'); $('#ovf-rows').innerHTML = ''; return; }
+  const items = pd.hold; const missing = items.filter((h) => h.missing); const allMissing = items.length && missing.length === items.length;
+  const chg = pd.day.change;
+  $('#ovf-tot').textContent = pd.tot ? nf(pd.tot, 0) : '–';
+  { const el = $('#ovf-day');
+    if (allMissing || !pd.refDag) { el.textContent = EN ? 'Prices missing' : 'Kurser saknas'; el.className = 'ovf-pill faint'; }
+    else { el.className = 'ovf-pill num ' + tone(Math.round(chg) ? chg : 0); el.innerHTML = `${Math.round(chg) ? krDiff(chg) : '0 ' + cur('SEK')}${pd.day.pct != null ? ` <span>(${pct(pd.day.pct)})</span>` : ''}`;
+      $('#ovf-dayl').textContent = pd.dagIdag ? (EN ? 'today' : 'i dag') : (EN ? 'last trading day' : 'senaste börsdagen'); } }
+  $('#ovf-since').innerHTML = pd.vinst != null
+    ? `${EN ? 'Total since purchase' : 'Totalt sedan köp'} <b class="num ${tone(pd.vinst)}">${krDiff(pd.vinst)}${pd.insatt ? ` (${pctDiff((pd.vinst / pd.insatt) * 100)})` : ''}</b>${pd.okanda ? `<span class="small muted"> · ${EN ? `${pd.okanda} purchases without a price are not included` : `${pd.okanda} köp utan pris räknas inte med`}</span>` : ''}`
+    : `${EN ? 'Total since purchase' : 'Totalt sedan köp'} <b class="faint">${EN ? 'missing' : 'saknas'}</b>`;
+
+  /* ---- Innehaven: störst rörelse först. Kronorna är hela kronor som summerar exakt till dagens resultat. ---- */
+  { const traded = items.filter((h) => h.idag != null && !h.missing);
+    const fxRows = Object.entries(pd.day.fxEff || {}).map(([c, v]) => ({ fx: c, idag: v, pct: pd.fxD[c] ? (pd.fxD[c].F1 / pd.fxD[c].F0 - 1) * 100 : null, kurs: pd.fxD[c]?.F1 ?? null }));
+    const rows = [...traded, ...fxRows];
+    const target = Math.round(chg); const fl = rows.map((x) => Math.floor(x.idag)); let left = target - fl.reduce((a, v) => a + v, 0);
+    const order = rows.map((x, i) => [x.idag - Math.floor(x.idag), i]).sort((a, b) => b[0] - a[0]);
+    rows.forEach((x, i) => { x.kr = fl[i]; }); for (const [, i] of order) { if (left <= 0) break; rows[i].kr += 1; left -= 1; }
+    const p = (x) => (x.fx ? x.pct : x.d1Dag);
+    rows.sort((a, b) => Math.abs(p(b) ?? 0) - Math.abs(p(a) ?? 0) || Math.abs(b.kr) - Math.abs(a.kr));
+    const waiting = items.filter((h) => h.idag == null && !h.missing);
+    const maxP = Math.max(0.1, ...rows.map((x) => Math.abs(p(x) ?? 0)));
+    const ini = (n) => n.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    const bar = (v) => { if (v == null) return '<span class="ovf-bar"><i class="z"></i></span>'; const w = Math.max(2, (Math.abs(v) / maxP) * 50); return `<span class="ovf-bar"><i class="z"></i><i class="${tone(v)}" style="${v >= 0 ? 'left:50%' : 'right:50%'};width:${w.toFixed(1)}%"></i></span>`; };
+    const fxName = (c) => (EN ? `Currency ${c}/SEK` : `Valuta ${c}/SEK`);
+    const line = (x) => x.fx
+      ? `<div class="ovf-r"><span class="ovf-av">${esc(x.fx === 'USD' ? '$' : x.fx === 'EUR' ? '€' : x.fx.slice(0, 2))}</span><span class="ovf-n"><b>${fxName(x.fx)}</b><span class="small muted num">${x.kurs != null ? `${kr(x.kurs)} ${cur('SEK')}` : ''}</span></span>${bar(x.pct)}<span class="num ovf-kr ${tone(x.kr)}">${krDiff(x.kr)}</span><b class="num ovf-p ${tone(x.pct)}">${x.pct != null ? pct(x.pct) : '–'}</b></div>`
+      : `<a class="ovf-r" href="/bolag/${encodeURIComponent(x.sym)}" data-link><span class="ovf-av">${esc(ini(ovName(x.sym)) || '?')}</span><span class="ovf-n"><b>${esc(ovName(x.sym))}</b><span class="small muted num">${ovfPrice(x.kurs, x.valuta)}</span></span>${bar(x.d1Dag)}<span class="num ovf-kr ${tone(x.kr)}">${krDiff(x.kr)}</span><b class="num ovf-p ${tone(x.d1Dag)}">${x.d1Dag != null ? pct(x.d1Dag, 1) : (EN ? 'bought today' : 'köpt i dag')}</b></a>`;
+    const wait = (h) => { const st = borsStatus(h.sym, h.tid); return `<a class="ovf-r ovf-wait" href="/bolag/${encodeURIComponent(h.sym)}" data-link><span class="ovf-av">${esc(ini(ovName(h.sym)) || '?')}</span><span class="ovf-n"><b>${esc(ovName(h.sym))}</b><span class="small muted num">${ovfPrice(h.kurs, h.valuta)}</span></span>${bar(null)}<span class="num ovf-kr faint">–</span><span class="small muted ovf-p">${esc(st.txt)}</span></a>`; };
+    const miss = (h) => `<a class="ovf-r ovf-wait" href="/bolag/${encodeURIComponent(h.sym)}" data-link><span class="ovf-av">${esc(ini(ovName(h.sym)) || '?')}</span><span class="ovf-n"><b>${esc(ovName(h.sym))}</b><span class="small faint">${EN ? 'price missing' : 'kurs saknas'}</span></span>${bar(null)}<span class="num ovf-kr faint">–</span><span class="small faint ovf-p">${EN ? 'missing' : 'saknas'}</span></a>`;
+    const SHOW = 8; const all2 = [...rows.map(line), ...waiting.map(wait), ...missing.map(miss)];
+    $('#ovf-rows').innerHTML = all2.slice(0, SHOW).join('') + (all2.length > SHOW ? `<a class="ovf-more" href="/portfolj?flik=dagen" data-link>${EN ? `${all2.length - SHOW} more in My portfolio` : `${all2.length - SHOW} till i Min portfölj`}</a>` : `<a class="ovf-more" href="/portfolj" data-link>${EN ? 'My portfolio' : 'Min portfölj'}</a>`);
+    if (!pd.dagIdag && pd.refDag) $('#ovf-holds').textContent = EN ? 'last trading day, biggest move first' : 'senaste börsdagen, störst rörelse först';
+  }
+
+  /* ---- Grafen ---- */
+  const m = { items: pd.hold, fx: pd.fxD, dag: pd.refDag, live: pd.dagIdag, ...pd.day };
+  let per = '1d'; let ser = null; let curve = null;
+  const draw = () => {
+    const el = $('#ovf-chart'); if (!el) return;
+    if (per === '1d') {
+      if (!curve) { el.innerHTML = loading(EN ? 'Loading the day …' : 'Hämtar dagens kurser …'); return; }
+      if (curve.error) { msg(curve.error === 'none' ? (EN ? 'None of your stocks have traded yet, so there is no curve to show.' : 'Ingen av dina aktier har handlats än, så det finns ingen kurva att visa.') : (EN ? 'The curve for the day cannot be shown right now. The numbers are still correct.' : 'Dagens kurva kan inte visas just nu. Siffrorna stämmer ändå.')); return; }
+      const pts = curve.pts; nDraw(el, pts, { base: 0, money: false, color: 'var(--acc)' });
+      const hm = (t) => HMF.format(new Date(t * 1000));
+      $('#ovf-axis').innerHTML = `<span>${hm(pts[0][0])}</span><span>${pd.dagIdag ? '' : esc(dayShort(pd.refDag + 'T12:00:00'))}</span><span>${pd.dagIdag ? (EN ? 'now' : 'nu') : hm(pts[pts.length - 1][0])}</span>`; return;
+    }
+    if (!ser) { el.innerHTML = loading(EN ? 'Loading the history …' : 'Hämtar historiken …'); return; }
+    if (ser.error) { msg(ser.error === 'nobuys' ? (EN ? 'The chart needs purchases with a date.' : 'Kurvan kräver köp med datum.') : ser.error === 'fetch' ? (EN ? 'The prices for the chart could not be fetched right now.' : 'Kurserna för kurvan kunde inte hämtas just nu.') : (EN ? 'The chart appears when there are at least two days of prices.' : 'Kurvan visas när det finns minst två dagars kurser.')); return; }
+    const V = rangeCut(ser.value, per, ser.tNow); const I = rangeCut(ser.invested, per, ser.tNow);
+    if (V.length < 2) { msg(EN ? 'Too few days in the period.' : 'För få dagar i perioden.'); return; }
+    nDraw(el, V, { invested: I, money: true, color: 'var(--acc)' });
+    const d = (t) => new Date(t * 1000).toLocaleDateString(L, { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' });
+    $('#ovf-axis').innerHTML = `<span>${esc(d(V[0][0]))}</span><span class="ovf-inv">${EN ? 'Dashed line: money put in' : 'Streckad linje: insatta pengar'}</span><span>${EN ? 'Today' : 'I dag'}</span>`;
+  };
+  $('.ovf-per').addEventListener('click', (e) => { const b = e.target.closest('[data-ovfper]'); if (!b) return; per = b.dataset.ovfper;
+    $('.ovf-per').querySelectorAll('[data-ovfper]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
     if (per !== '1d' && !ser) pfSeries({ buys: pd.buys, valOf: pd.valOf, quotes: pd.quotes, fxNow: pd.fxNow, tot: pd.tot, insatt: pd.insatt }).then((x) => { ser = x; draw(); }).catch(() => { ser = { error: 'fetch' }; draw(); });
     draw(); });
   if (allMissing) msg(EN ? 'The prices could not be fetched right now.' : 'Kurserna kunde inte hämtas just nu.');
