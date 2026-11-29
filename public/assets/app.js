@@ -6743,7 +6743,7 @@ function viewOversiktA2() {
     <div class="a2-mh"><div><h2 class="b-lbl">${EN ? 'The market right now' : 'Marknaden just nu'}</h2><span class="small muted" id="a2-say"></span></div><a class="b-more" href="/varlden" data-link>${EN ? 'World' : 'Världen'}</a></div>
     <div class="a2-mk" id="a2-mk">${A2_MK.map(([id, s, n]) => `<a class="b-card a2-t" href="/bolag/${encodeURIComponent(s)}" data-link><span class="a2-tn"><b>${esc(n)}</b><b class="num" data-a2d="${esc(s)}"></b></span><span class="small muted a2-ts" data-a2s="${esc(s)}">${esc(a2Mk(id).city)}</span><span class="a2-tsp" data-a2sp="${esc(s)}"></span></a>`).join('')}</div>
     <div class="a2-bot">
-      <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'Why your portfolio moved today' : 'Därför rörde sig portföljen i dag'}</h2><a class="b-more" href="/portfolj?flik=dagen" data-link>${EN ? 'My portfolio' : 'Min portfölj'}</a></div><div id="a2-why">${loading()}</div></section>
+      <section class="b-card"><div class="b-ch"><h2 class="b-lbl" id="a2-whyh">${EN ? 'Why your portfolio moved today' : 'Därför rörde sig portföljen i dag'}</h2><a class="b-more" href="/portfolj?flik=dagen" data-link>${EN ? 'My portfolio' : 'Min portfölj'}</a></div><div id="a2-why">${loading()}</div></section>
       <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'News about your stocks' : 'Nyheter om dina aktier'}</h2><a class="b-more" href="/nyheter" data-link>${EN ? 'All' : 'Alla'}</a></div><div id="a2-news">${loading(EN ? 'Loading news …' : 'Hämtar nyheter …')}</div></section>
     </div>
   </div>
@@ -6806,9 +6806,10 @@ async function mountOversiktA2() {
   { const el = $('#a2-cmp'); const omx = quotes['^OMX'];
     const wait = notYet.filter((h) => borsStatus(h.sym, h.tid).kod === 'fore');
     const lbl = pd.dagIdag ? (EN ? 'You vs OMXS30 today' : 'Du mot OMXS30 i dag') : (EN ? 'You vs OMXS30, last trading day' : 'Du mot OMXS30, senaste börsdagen');
-    el.innerHTML = `<span class="small muted">${lbl}</span>${pd.day.pct != null && omx?.d1 != null ? `<div class="a2-rk"><b class="num">${pctDiff(pd.day.pct)}</b><span class="small muted">${EN ? 'vs' : 'mot'} <b class="${tone(omx.d1)}">${pct(omx.d1)}</b></span></div>` : `<b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`}${wait.length ? `<span class="small muted">${esc(a2Names(wait))} ${EN ? (wait.length === 1 ? 'has' : 'have') + ' not opened yet' : 'har inte öppnat än'}</span>` : ''}`; }
+    el.innerHTML = `<span class="small muted">${lbl}</span>${pd.day.pct != null && omx?.d1 != null ? `<div class="a2-rk"><b class="num">${pct(pd.day.pct)}</b><span class="small muted">${EN ? 'vs' : 'mot'} <b class="${tone(omx.d1)}">${pct(omx.d1)}</b></span></div>` : `<b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`}${wait.length ? `<span class="small muted">${esc(a2Names(wait))} ${EN ? (wait.length === 1 ? 'has' : 'have') + ' not opened yet' : 'har inte öppnat än'}</span>` : ''}`; }
 
   // Därför rörde sig portföljen
+  if (!pd.dagIdag) $('#a2-whyh').textContent = EN ? 'Why your portfolio moved on the last trading day' : 'Därför rörde sig portföljen senaste börsdagen';
   { const el = $('#a2-why');
     if (allMissing) el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing right now.' : 'Kurserna saknas just nu.'}</p>`;
     else {
