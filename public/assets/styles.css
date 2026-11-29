@@ -2882,6 +2882,8 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
 .pr-col[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ink); }
 @media (max-width: 900px) { .pr { grid-template-columns: 1fr; } .pr-tabs { align-self: stretch; overflow-x: auto; } }
 
+.pr-stil .chip-btn[aria-pressed="true"] { background: var(--acc-bg); color: var(--acc); border-color: var(--acc-line); font-weight: 600; }
+
 /* === LJUST TEMA (genererat av scripts/gen-light.py, ändra inte för hand) === */
 html[data-theme=light]{--bg: #F7F7F8;--surface: #FFFFFF;--card: #FFFFFF;--line: rgba(30,32,40,0.14);--line-soft: #FFFFFF;--ink: #16171B;--ink-2: #3B3E46;--muted: #6B6F78;--faint: #9195A0;--on-ink: #F7F7F8;--hero: #FFFFFF;--hero-line: #22385A;--up: #13844F;--up-bg: rgba(19,132,79,0.14);--down: #D1453B;--down-bg: rgba(209,69,59,0.14);--warn: #B7791F;--warn-bg: rgba(183,121,31,0.14);--info: #5AA9E6;--info-bg: rgba(58,143,214,0.16);--chip: #FFFFFF;--b-ma50: #B7791F;--b-ma200: #B48EE6;--b-blue: #3A8FD6;--r-card: 4px;--r-sm: 3px;color-scheme: light}
 html[data-theme=light] .brand-mark{background: #FFFFFF}

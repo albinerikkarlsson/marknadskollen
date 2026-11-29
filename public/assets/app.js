@@ -5715,7 +5715,7 @@ function viewKonto() {
   ${topbar([['Översikt', '/oversikt'], [ACC.user ? 'Mitt konto' : 'Logga in', '/konto']])}
   <div class="stack" style="gap:6px">
     ${ACC.user ? '' : '<span class="eyebrow">Spara din bevakning och dina prislarm på alla enheter</span>'}
-    <h1 class="title">${ACC.user ? (EN ? 'My profile' : 'Min profil') : 'Logga in'}</h1>
+    <h1 class="title">${ACC.user ? (EN ? 'My account' : 'Mitt konto') : 'Logga in'}</h1>
   </div>
   <div id="konto" style="${ACC.user ? '' : 'max-width:520px'}">${loading('Hämtar …')}</div>
   ${footer()}`;
@@ -7010,7 +7010,7 @@ async function mountOversiktA2() {
     el.innerHTML = `<span class="small muted">${lbl}</span>${pd.day.pct != null && omx?.d1 != null ? `<div class="a2-rk"><b class="num">${pct(pd.day.pct)}</b><span class="small muted">${EN ? 'vs' : 'mot'} <b class="${tone(omx.d1)}">${pct(omx.d1)}</b></span></div>` : `<b class="faint">${EN ? 'Missing' : 'Saknas'}</b>`}${wait.length ? `<span class="small muted">${esc(a2Names(wait))} ${EN ? (wait.length === 1 ? 'has' : 'have') + ' not opened yet' : 'har inte öppnat än'}</span>` : ''}`; }
 
   // Därför rörde sig portföljen
-  if (!pd.dagIdag) $('#a2-whyh').innerHTML = EN ? 'Why your portfolio moved<span class="a2-lg"> on the last trading day</span>' : 'Därför rörde sig portföljen<span class="a2-lg"> senaste börsdagen</span>';
+  if (!pd.dagIdag) $('#a2-whyh').innerHTML = EN ? 'Why your portfolio moved<span class="a2-lg">&nbsp;on the last trading day</span>' : 'Därför rörde sig portföljen<span class="a2-lg">&nbsp;senaste börsdagen</span>';
   { const el = $('#a2-why');
     if (allMissing) el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing right now.' : 'Kurserna saknas just nu.'}</p>`;
     else {
