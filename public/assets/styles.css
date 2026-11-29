@@ -2884,6 +2884,103 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
 
 .pr-stil .chip-btn[aria-pressed="true"] { background: var(--acc-bg); color: var(--acc); border-color: var(--acc-line); font-weight: 600; }
 
+/* === Mobil v2: mer på varje skärm, text som får plats i korten === */
+@media (max-width: 760px) {
+  /* Sidtiteln står redan i toppraden */
+  body:not(.landing):not(.locked) .main h1.title { display: none; }
+  body:not(.landing):not(.locked) .main .eyebrow { font-size: 12px; }
+  body:not(.landing):not(.locked) .main { gap: 14px; }
+  body:not(.landing):not(.locked) .main .lead { font-size: 14px; line-height: 1.45; }
+  /* Textskala i korten */
+  .b-card .b-lbl { font-size: 11.5px; }
+  .b-ch { margin-bottom: 8px; gap: 8px; }
+  .b-kv { font-size: 13.5px; padding: 8px 0; gap: 10px; }
+  .b-kv b { white-space: nowrap; }
+  .b-note, .b-src { font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; }
+  /* Rader med knappar/flikar som bryts blir en rad som scrollar i sidled */
+  .nw-tabs, .sok-typ, .ut-pills { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; margin-right: -14px; padding-right: 14px; }
+  .nw-tabs::-webkit-scrollbar, .sok-typ::-webkit-scrollbar, .ut-pills::-webkit-scrollbar { display: none; }
+  .nw-tabs > *, .sok-typ > *, .ut-pills > * { flex: none; }
+
+  /* Nyheter: kompakta rader */
+  #nw-lead .nw-th.big { height: 150px !important; aspect-ratio: auto !important; }
+  #nw-lead .nw-lh { font-size: 18px !important; line-height: 1.3 !important; }
+  #nw-lead .nw-lx { display: none; }
+  .nw-row { grid-template-columns: 76px minmax(0, 1fr) !important; gap: 10px !important; padding: 10px 0 !important; }
+  .nw-row .nw-th { width: 76px !important; height: 56px !important; }
+  .nw-row .nw-h { font-size: 14.5px !important; line-height: 1.32 !important; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .nw-row .nw-x { display: none !important; }
+  .nw-meta { font-size: 11.5px; gap: 6px; }
+
+  /* Bolagssidan: nyckeltalen på en rad som scrollar */
+  .b2-stats { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; gap: 0 !important; margin: 0 -14px; padding: 4px 14px 2px !important; }
+  .b2-stats::-webkit-scrollbar { display: none; }
+  .b2-stats > div { flex: none; padding: 0 14px !important; border-left: 1px solid var(--line-soft); min-width: 0; }
+  .b2-stats > div:first-child { padding-left: 0 !important; border-left: 0; }
+  .b2-stats > div .k { white-space: nowrap; font-size: 11.5px; }
+  .b2-stats > div b { white-space: nowrap; font-size: 15px; }
+  .b2-stats > div:last-child, .b2-stats .b2-52 { min-width: 170px; grid-column: auto; }
+  .b2-acts .btn { min-height: 0 !important; padding-top: 7px !important; padding-bottom: 7px !important; font-size: 11px !important; }
+  .b-top .b-tabs { margin-top: 2px; }
+  #b2-head .b-tabs button, .pa-tabs button { min-height: 34px !important; font-size: 13px !important; padding: 6px 12px !important; }
+  .b-ctrl { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; gap: 6px !important; }
+  .b-ctrl::-webkit-scrollbar { display: none; }
+  .b-ctrl > * { flex: none; }
+
+  .b-quick { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px !important; }
+  .b-quick .b-q { padding: 10px !important; min-width: 0; gap: 3px !important; }
+  .b-quick .b-q .b-lbl { font-size: 10.5px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  .b-quick .b-q b { font-size: 15px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-quick .b-q .b-q-s { font-size: 11px; line-height: 1.3; }
+  .b-quick .b-q-sp { display: none !important; }
+
+  /* Portföljen: nyckeltalen på en rad som scrollar */
+  .pa-stats { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; gap: 8px !important; margin: 0 -14px; padding: 0 14px 2px !important; }
+  .pa-stats::-webkit-scrollbar { display: none; }
+  .pa-stats > * { flex: none; min-width: 116px; }
+  .pa-stats > * b, .pa-stats .num { white-space: nowrap; }
+
+  .p-tl .chart-head { gap: 4px 12px !important; font-size: 12.5px !important; }
+  .p-tl .chart-head * { font-size: 12.5px !important; }
+  .p-tl .chart-head .num, .p-tl .chart-head b { white-space: nowrap; }
+  /* ISK-skattekollen tätare */
+  .isk { gap: 12px !important; }
+  .isk-big b { font-size: 24px !important; }
+  .isk-bar { margin: 10px 0 6px !important; }
+  .isk .b-kv { padding: 6px 0 !important; font-size: 13px !important; }
+  .isk-r { gap: 8px !important; }
+  .isk-r .small, .isk-r .b-src { font-size: 11.5px !important; line-height: 1.45; }
+  .isk-inp { height: 40px !important; }
+
+  /* Världen */
+  .w-globe { height: 290px !important; }
+  .w-stage { position: relative; gap: 8px !important; }
+  .w-ctl { position: absolute !important; top: 14px; right: 14px; z-index: 2; order: 0; }
+  .w-dcard .w-city { font-size: 20px; margin: 0; }
+  .w-dcard .w-v { font-size: 24px; }
+  .w-dcard .b-kv { padding: 6px 0; }
+  .w-head h1 { display: none; }
+  .w-k { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .w-k > div { padding: 7px 10px !important; min-width: 0; display: flex !important; flex-direction: column !important; gap: 1px; }
+  .w-k span { font-size: 11.5px; white-space: nowrap; }
+  .w-k b { font-size: 13.5px; white-space: nowrap; }
+  .w-dcard .w-ch { height: 60px; overflow: hidden; }
+  .w-dcard .w-ch svg { height: 60px; width: 100%; }
+  .w-row .muted { display: none; }
+  .w-reg { grid-template-columns: 1fr !important; gap: 0 !important; }
+  .w-reg .w-rc { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px 12px !important; border-radius: 0 !important; border-width: 0 0 1px !important; background: none !important; }
+  .w-reg .w-rc:first-child { border-radius: 14px 14px 0 0 !important; }
+  .w-reg .w-rc .w-rh { display: contents; }
+  .w-reg .w-rc .w-rh b:first-child { font-size: 14px; }
+  .w-reg .w-rc .w-rh b.num { font-size: 14px; text-align: right; }
+  .w-reg .w-rc .w-rb { display: none; }
+  .w-reg .w-rc .small { grid-column: 1 / -1; font-size: 11.5px; }
+  .w-reg { border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
+  .w-row { padding: 9px 10px !important; }
+  .w-rsp { display: none !important; }
+}
+
 /* === LJUST TEMA (genererat av scripts/gen-light.py, ändra inte för hand) === */
 html[data-theme=light]{--bg: #F7F7F8;--surface: #FFFFFF;--card: #FFFFFF;--line: rgba(30,32,40,0.14);--line-soft: #FFFFFF;--ink: #16171B;--ink-2: #3B3E46;--muted: #6B6F78;--faint: #9195A0;--on-ink: #F7F7F8;--hero: #FFFFFF;--hero-line: #22385A;--up: #13844F;--up-bg: rgba(19,132,79,0.14);--down: #D1453B;--down-bg: rgba(209,69,59,0.14);--warn: #B7791F;--warn-bg: rgba(183,121,31,0.14);--info: #5AA9E6;--info-bg: rgba(58,143,214,0.16);--chip: #FFFFFF;--b-ma50: #B7791F;--b-ma200: #B48EE6;--b-blue: #3A8FD6;--r-card: 4px;--r-sm: 3px;color-scheme: light}
 html[data-theme=light] .brand-mark{background: #FFFFFF}
