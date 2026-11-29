@@ -126,7 +126,8 @@ const ICON = {
   chart: 'M4 19h16M7 15l3-4 3 2 4-6',
   panel: 'M4 5h16v14H4zM9 5v14',
   chevL: 'M14 7l-5 5 5 5',
-  chevR: 'M10 7l5 5-5 5'
+  chevR: 'M10 7l5 5-5 5',
+  menu: 'M4 7h16M4 12h16M4 17h16'
 };
 // Bara vanliga webblänkar släpps igenom (inga javascript:- eller data:-länkar)
 const safeUrl = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : null; } catch { return null; } };
@@ -6319,7 +6320,48 @@ async function mountStatistik() {
   draw();
 }
 
-function refreshNav(active) { $('#sidebar').innerHTML = sidebar(active); }
+
+/* ================= Mobilen: list högst upp, meny längst ner och Mer-menyn =================
+   Visas bara på smala skärmar (CSS). Datorns sidomeny döljs där. */
+const M_TABS = [['oversikt', '/oversikt', 'home', 'Översikt', 'Overview'], ['portfolj', '/portfolj', 'pie', 'Portfölj', 'Portfolio'], ['sok', '/sok', 'search', 'Sök', 'Search'], ['varlden', '/varlden', 'globe', 'Världen', 'World'], ['mer', '', 'menu', 'Mer', 'More']];
+function mobileChrome(active, title) {
+  let top = $('#m-top'); let bar = $('#m-tab');
+  if (!top) {
+    top = document.createElement('header'); top.id = 'm-top'; top.className = 'm-top'; document.body.prepend(top);
+    bar = document.createElement('nav'); bar.id = 'm-tab'; bar.className = 'm-tab'; bar.setAttribute('aria-label', EN ? 'Main menu' : 'Huvudmeny'); document.body.append(bar);
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-mmer]'); if (b) { e.preventDefault(); merSheet(); } });
+    top.addEventListener('click', (e) => { if (e.target.closest('[data-mback]')) { e.preventDefault(); if (history.length > 1) history.back(); else navigate('/oversikt'); } });
+  }
+  if (title == null) title = mobileChrome.t; mobileChrome.t = title;
+  const tab = ['oversikt', 'portfolj', 'varlden'].includes(active) ? active : active === 'sok' ? 'sok' : 'mer';
+  const home = ['oversikt', 'portfolj', 'varlden', 'sok', 'landing', ''].includes(active) && !location.pathname.startsWith('/bolag/');
+  const ini = (fullName() || ACC.user?.email || '').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  top.innerHTML = `${home ? `<a class="m-brand" href="/" data-link aria-label="Finanskollen">FINANSKOLLEN<span>.</span></a>` : `<button type="button" class="m-ib" data-mback aria-label="${EN ? 'Back' : 'Tillbaka'}">${svg('chevL', 20)}</button><b class="m-title">${esc(trS(title || ''))}</b>`}
+    <a class="m-ib m-r" href="/bevakning" data-link aria-label="${EN ? 'Watchlist' : 'Bevakning'}">${svg('star', 18)}</a>
+    ${ACC.user ? `<a class="m-av" href="/konto" data-link aria-label="${EN ? 'My account' : 'Mitt konto'}">${esc(ini || 'Du')}</a>` : `<a class="m-login" href="/konto" data-link>${EN ? 'Log in' : 'Logga in'}</a>`}`;
+  bar.innerHTML = M_TABS.map(([id, href, ic, sv, en]) => id === 'mer'
+    ? `<button type="button" data-mmer ${tab === id ? 'aria-current="page"' : ''}>${svg(ic, 22)}<span>${EN ? en : sv}</span></button>`
+    : `<a href="${href}" data-link ${tab === id ? 'aria-current="page"' : ''}>${svg(ic, 22)}<span>${EN ? en : sv}</span></a>`).join('');
+}
+function merSheet() {
+  $('#m-sheet')?.remove();
+  const row = (href, t, ic) => `<a class="m-row" href="${href}" data-link>${svg(ic, 18)}<span>${esc(t)}</span>${svg('chevR', 16)}</a>`;
+  const el = document.createElement('div'); el.id = 'm-sheet'; el.className = 'm-sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', EN ? 'More' : 'Mer');
+  el.innerHTML = `<div class="m-sh">
+    <div class="m-shh"><b>${EN ? 'More' : 'Mer'}</b><button type="button" class="m-ib" data-mclose aria-label="${EN ? 'Close' : 'Stäng'}">${svg('chevR', 18)}</button></div>
+    <span class="m-grp">${EN ? 'The market' : 'Börsen'}</span><div class="m-list">${row('/nyheter', EN ? 'News' : 'Nyheter', 'news')}${row('/sok', EN ? 'Companies' : 'Bolag', 'search')}${row('/aktier', EN ? 'Explore' : 'Utforska', 'list')}${row('/jamfor', EN ? 'Compare' : 'Jämför', 'compare')}${row('/bevakning', EN ? 'Watchlist' : 'Bevakning', 'star')}</div>
+    <span class="m-grp">${EN ? 'Account' : 'Konto'}</span><div class="m-list">${row('/konto', ACC.user ? (EN ? 'My account' : 'Mitt konto') : (EN ? 'Log in' : 'Logga in'), 'user')}${ACC.user ? row('/konto', EN ? 'Notifications and weekly letter' : 'Notiser och veckobrev', 'bell') : ''}
+      <div class="m-row m-lang">${svg('globe', 18)}<span>${EN ? 'Language' : 'Språk'}</span>${langSwitch()}</div>
+      ${canInstall() ? `<button type="button" class="m-row" data-installapp>${svg('plus', 18)}<span>${EN ? 'Install the app' : 'Installera appen'}</span>${svg('chevR', 16)}</button>` : ''}</div>
+    <span class="m-grp">Finanskollen</span><div class="m-list">${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
+  </div>`;
+  document.body.append(el); document.body.classList.add('m-open');
+  const close = () => { el.remove(); document.body.classList.remove('m-open'); };
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-mclose]') || e.target.closest('a[data-link]')) close(); });
+  document.addEventListener('mk-navigate', close, { once: true });
+  el.querySelector('a, button')?.focus({ preventScroll: true });
+}
+function refreshNav(active, title) { $('#sidebar').innerHTML = sidebar(active); mobileChrome(active, title); }
 // Menyn kan fällas in åt vänster och fällas ut igen. Valet sparas i webbläsaren.
 const setNavOff = (off) => { document.body.classList.toggle('nav-off', off); writeLS('mk-navoff', off); const b = $('#nav-show'); if (b) b.hidden = !off; };
 document.addEventListener('click', (e) => { if (e.target.closest('[data-navtoggle]')) setNavOff(!document.body.classList.contains('nav-off')); });
@@ -6334,7 +6376,7 @@ function render() {
   document.body.classList.toggle('landing', r.active === 'landing');
   setMeta(r);
   document.title = location.pathname === '/' ? (EN ? 'Finanskollen – risk check for Swedish stocks' : 'Finanskollen – riskkoll för svenska aktier') : `${trS(r.title)} · Finanskollen`;
-  refreshNav(r.active);
+  refreshNav(r.active, r.title);
   const main = $('#main');
   const fresh = main.cloneNode(false); // tar bort gamla lyssnare
   fresh.innerHTML = r.html;
@@ -6819,7 +6861,7 @@ async function mountOversiktA2() {
         ? `<div class="a2-wr"><span><b>${EN ? 'Currency' : 'Valuta'} (${esc(h.fx)}/SEK)</b><span class="small muted">${h.pct != null ? (EN ? `the ${h.fx} ${h.pct >= 0 ? 'rose' : 'fell'} ${pct(Math.abs(h.pct), 2)}` : `${h.fx === 'USD' ? 'dollarn' : h.fx === 'EUR' ? 'euron' : h.fx} ${h.pct >= 0 ? 'steg' : 'föll'} ${pct(Math.abs(h.pct), 2).replace('+', '')}`) : ''}</span></span>${bar(h.idag)}<b class="num ${tone(h.kr)}">${krDiff(h.kr)}</b></div>`
         : `<a class="a2-wr" href="/bolag/${encodeURIComponent(h.sym)}" data-link><span><b>${esc(ovName(h.sym))}</b><span class="small ${tone(h.d1Dag)}">${h.d1Dag != null ? pct(h.d1Dag, 1) : (EN ? 'bought today' : 'köpt i dag')}</span></span>${bar(h.idag)}<b class="num ${tone(h.kr)}">${krDiff(h.kr)}</b></a>`;
       const st = notYet.length ? borsStatus(notYet[0].sym, notYet[0].tid) : null;
-      const waitRow = notYet.length ? `<div class="a2-wr"><span><b>${esc(a2Names(notYet))}</b><span class="small muted">${notYet.every((h) => borsStatus(h.sym, h.tid).kod === 'fore') ? esc(st.txt) : (EN ? 'No trading today' : 'Ingen handel i dag')}</span></span>${bar(0)}<b class="num faint">–</b></div>` : '';
+      const waitRow = notYet.length ? `<div class="a2-wr a2-wait"><span><b>${esc(a2Names(notYet))}</b><span class="small muted">${notYet.every((h) => borsStatus(h.sym, h.tid).kod === 'fore') ? esc(st.txt) : (EN ? 'No trading today' : 'Ingen handel i dag')}</span></span>${bar(0)}<b class="num faint">–</b></div>` : '';
       const shown = rows.slice(0, 5); const restN = rows.length - shown.length;
       el.innerHTML = (shown.length ? shown.map(row).join('') : '') + (restN > 0 ? `<a class="a2-wr a2-more" href="/portfolj?flik=dagen" data-link><span class="small muted">${EN ? `${restN} more holdings` : `${restN} innehav till`}</span></a>` : '') + waitRow
         + `<div class="a2-sum"><b>${EN ? (pd.dagIdag ? 'Total today' : 'Total last trading day') : (pd.dagIdag ? 'Summa i dag' : 'Summa senaste börsdagen')}</b><b class="num ${tone(chg)}">${Math.round(chg) ? krDiff(chg) : '0 ' + cur('SEK')}</b></div>`
