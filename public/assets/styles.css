@@ -2938,7 +2938,7 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   /* Portföljen: nyckeltalen på en rad som scrollar */
   .pa-stats { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; gap: 8px !important; margin: 0 -14px; padding: 0 14px 2px !important; }
   .pa-stats::-webkit-scrollbar { display: none; }
-  .pa-stats > * { flex: none; min-width: 116px; }
+  .pa-stats > * { flex: 0 0 auto !important; min-width: 124px !important; }
   .pa-stats > * b, .pa-stats .num { white-space: nowrap; }
   .pa-pd { flex-wrap: wrap; gap: 6px 10px !important; align-items: center; }
   .pa-pd .p-daybtn { white-space: nowrap; font-size: 12.5px !important; }
