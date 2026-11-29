@@ -7259,7 +7259,8 @@ function wStatus(m, q) {
   const txt = open ? `${EN ? 'Open · closes' : 'Öppen · stänger'} ${se(close)}` : helg ? (EN ? 'Closed today' : 'Stängd i dag') : hm < m.open ? `${EN ? 'Closed · opens' : 'Stängd · öppnar'} ${se(m.open)}` : (EN ? 'Closed for the day' : 'Stängd för dagen');
   return { open, local: hm, seOpen: se(m.open), seClose: se(close), half: close !== m.close, txt };
 }
-const wCol = (v) => (v == null ? '#8B919B' : v > 0 ? '#4CC38A' : v < 0 ? '#F07167' : '#8B919B');
+const wLight = () => document.documentElement.dataset.theme === 'light';
+const wCol = (v) => { const L = wLight(); return v == null || v === 0 ? (L ? '#6B6F78' : '#8B919B') : v > 0 ? (L ? '#13844F' : '#4CC38A') : (L ? '#D1453B' : '#F07167'); };
 
 function viewVarlden() {
   return `${topbar([['Världen', '/varlden']])}
@@ -7342,23 +7343,24 @@ function wGlobe(canvas, opt) {
     if (target) { const dl = ((target[0] - rotLon + 540) % 360) - 180, da = target[1] - rotLat; rotLon += dl * 0.08; rotLat += da * 0.08; if (Math.abs(dl) < 0.1 && Math.abs(da) < 0.1) target = null; }
     else if (!drag && !still && !document.hidden) { idle += dt; if (idle > 3000) rotLon += dt * 0.004; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    let g = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.35); g.addColorStop(0, 'rgba(255,122,51,.2)'); g.addColorStop(1, 'rgba(255,122,51,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.35, 0, 7); ctx.fill();
-    g = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R); g.addColorStop(0, '#1B1712'); g.addColorStop(1, '#0B0C10'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,122,51,.35)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.35); ctx.strokeStyle = 'rgba(255,154,92,.2)'; ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.ellipse(0, 0, R * 1.22, R * 0.38, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+    const L = wLight(); // ljust tema: vitt klot med orange länder och mörk text
+    let g = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.35); g.addColorStop(0, L ? 'rgba(232,89,12,.16)' : 'rgba(255,122,51,.2)'); g.addColorStop(1, 'rgba(255,122,51,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.35, 0, 7); ctx.fill();
+    g = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R); g.addColorStop(0, L ? '#FFFFFF' : '#1B1712'); g.addColorStop(1, L ? '#EEEFF2' : '#0B0C10'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    ctx.strokeStyle = L ? 'rgba(232,89,12,.4)' : 'rgba(255,122,51,.35)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.35); ctx.strokeStyle = L ? 'rgba(232,89,12,.28)' : 'rgba(255,154,92,.2)'; ctx.setLineDash([2, 6]); ctx.beginPath(); ctx.ellipse(0, 0, R * 1.22, R * 0.38, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
     ctx.strokeStyle = document.documentElement.dataset.theme === 'light' ? 'rgba(30,32,40,.06)' : 'rgba(255,255,255,.04)';
     for (let la = -60; la <= 60; la += 30) { ctx.beginPath(); let f = true; for (let lo = -180; lo <= 180; lo += 4) { const [x, y, z] = proj(la, lo); if (z < 0) { f = true; continue; } if (f) ctx.moveTo(x, y); else ctx.lineTo(x, y); f = false; } ctx.stroke(); }
     for (let lo = -180; lo < 180; lo += 30) { ctx.beginPath(); let f = true; for (let la = -90; la <= 90; la += 4) { const [x, y, z] = proj(la, lo); if (z < 0) { f = true; continue; } if (f) ctx.moveTo(x, y); else ctx.lineTo(x, y); f = false; } ctx.stroke(); }
     const ds = Math.max(1, R / 190);
-    for (let i = 0; i < dots.length; i++) { const [x, y, z] = proj(dots[i][0], dots[i][1]); if (z <= 0) continue; ctx.fillStyle = `rgba(255,${(150 + z * 40) | 0},${(90 + z * 50) | 0},${(0.12 + z * 0.55).toFixed(2)})`; ctx.fillRect(x - ds * 0.75, y - ds * 0.75, ds * 1.5, ds * 1.5); }
+    for (let i = 0; i < dots.length; i++) { const [x, y, z] = proj(dots[i][0], dots[i][1]); if (z <= 0) continue; ctx.fillStyle = L ? `rgba(${(225 - z * 10) | 0},${(95 + z * 25) | 0},${(30 + z * 20) | 0},${(0.18 + z * 0.62).toFixed(2)})` : `rgba(255,${(150 + z * 40) | 0},${(90 + z * 50) | 0},${(0.12 + z * 0.55).toFixed(2)})`; ctx.fillRect(x - ds * 0.75, y - ds * 0.75, ds * 1.5, ds * 1.5); }
     const pulse = (t / 1000) % 1; const labs = [];
     if (sel) { const p = proj(sel.lat, sel.lon); if (p[2] > 0.05) labs.push(p); }
     for (const m of W_MK) { const p = proj(m.lat, m.lon); m._p = p; const [x, y, z] = p; if (z <= 0.05) continue; const c = wCol(m.chg);
       if (m.st?.open && !still) { ctx.strokeStyle = c; ctx.globalAlpha = (1 - pulse) * 0.8 * z; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 6 + pulse * 16, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
       ctx.fillStyle = c; ctx.globalAlpha = m.st?.open ? 1 : 0.55; ctx.beginPath(); ctx.arc(x, y, m === sel ? 6.5 : 4.5, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-      if (m === sel || m === hover) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
+      if (m === sel || m === hover) { ctx.strokeStyle = L ? '#16171B' : '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.stroke(); }
       const near = labs.some((q) => q !== p && Math.abs(q[0] - x) < 70 && Math.abs(q[1] - y) < 14);
-      if (z > 0.35 && (m === sel || m === hover || !near)) { if (m !== sel) labs.push(p); ctx.font = `${m === sel ? '600 13px' : '500 11.5px'} Onest, Arial, sans-serif`; ctx.fillStyle = m === sel ? '#fff' : `rgba(232,234,237,${(0.35 + z * 0.55).toFixed(2)})`; ctx.fillText(m.city, x + 10, y + 4); } }
+      if (z > 0.35 && (m === sel || m === hover || !near)) { if (m !== sel) labs.push(p); ctx.font = `${m === sel ? '600 13px' : '500 11.5px'} Onest, Arial, sans-serif`; ctx.fillStyle = m === sel ? (L ? '#16171B' : '#fff') : L ? `rgba(22,23,27,${(0.4 + z * 0.5).toFixed(2)})` : `rgba(232,234,237,${(0.35 + z * 0.55).toFixed(2)})`; ctx.fillText(m.city, x + 10, y + 4); } }
     raf = requestAnimationFrame(draw);
   };
   const pickAt = (e) => { const b = canvas.getBoundingClientRect(); const px = e.clientX - b.left, py = e.clientY - b.top; let best = null, bd = 18; for (const m of W_MK) { if (!m._p || m._p[2] <= 0.05) continue; const d = Math.hypot(m._p[0] - px, m._p[1] - py); if (d < bd) { bd = d; best = m; } } return best; };
