@@ -3061,7 +3061,8 @@ a.ovf-r:hover .ovf-n b { color: #FF9A5C; }
 a.ovf-wr:hover > b:first-child { color: #FF9A5C; }
 @media (max-width: 760px) {
   .ovf { gap: 12px; }
-  .ovf-tick { flex-direction: column !important; align-items: stretch; gap: 8px; padding: 10px 0 10px 14px !important; font-size: 13px; }
+  .ovf-tick { flex-direction: column !important; flex-wrap: nowrap !important; align-items: stretch; gap: 8px; padding: 10px 0 10px 14px !important; font-size: 13px; }
+  .ovf-sts, .ovf-tks { min-width: 0; }
   .ovf-sts { justify-content: flex-start; gap: 4px 14px; font-size: 12.5px; padding-right: 14px; }
   .ovf-sep { display: none; }
   .ovf-tks { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; padding-right: 14px; }
