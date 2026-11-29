@@ -3000,7 +3000,9 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
 
 /* ---------- Översikt F1: allt i en kolumn i mitten ---------- */
 .ovf { display: flex; flex-direction: column; gap: 18px; }
-.ovf-tick { display: flex !important; align-items: center; justify-content: center; gap: 8px 18px; flex-wrap: wrap; padding: 11px 18px !important; font-size: 13.5px; }
+.ovf .b-lbl { text-transform: none; letter-spacing: -0.005em; font-size: 15px; font-weight: 600; color: var(--ink); }
+.ovf .up { color: var(--up); } .ovf .down { color: var(--down); } .ovf .faint { color: var(--faint); }
+.ovf-tick { display: flex !important; flex-direction: row !important; align-items: center; justify-content: center; gap: 8px 18px; flex-wrap: wrap; padding: 11px 18px !important; font-size: 13.5px; }
 .ovf-st { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); white-space: nowrap; }
 .ovf-dot { width: 7px; height: 7px; border-radius: 50%; background: #5F6570; flex: none; }
 .ovf-st.on .ovf-dot { background: var(--up); box-shadow: 0 0 0 3px var(--up-bg); }
