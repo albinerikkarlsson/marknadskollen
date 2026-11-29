@@ -2984,6 +2984,20 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   .w-rsp { display: none !important; }
 }
 
+/* Profil: e-post och lösenord */
+.pr-mail { font-size: 14px; color: var(--ink-2); word-break: break-all; }
+.pr-acc { display: flex; flex-direction: column; gap: 4px; }
+.pr-em { word-break: break-all; text-align: right; }
+.pr-pend { margin: 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--acc-bg); color: var(--ink); }
+.pr-chg { border-top: 1px solid var(--line-soft); padding: 4px 0; }
+.pr-chg > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 10px 0; font-weight: 600; font-size: 14px; }
+.pr-chg > summary::-webkit-details-marker { display: none; }
+.pr-chg > summary::after { content: '›'; color: var(--muted); font-size: 18px; transition: transform .15s; }
+.pr-chg[open] > summary::after { transform: rotate(90deg); }
+.pr-f { gap: 10px; padding: 2px 0 12px; max-width: 420px; }
+.pr-fa { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pr-ok { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--up-bg, rgba(76,195,138,.12)); color: var(--ink); }
+
 /* === LJUST TEMA (genererat av scripts/gen-light.py, ändra inte för hand) === */
 html[data-theme=light]{--bg: #F7F7F8;--surface: #FFFFFF;--card: #FFFFFF;--line: rgba(30,32,40,0.14);--line-soft: #FFFFFF;--ink: #16171B;--ink-2: #3B3E46;--muted: #6B6F78;--faint: #9195A0;--on-ink: #F7F7F8;--hero: #FFFFFF;--hero-line: #22385A;--up: #13844F;--up-bg: rgba(19,132,79,0.14);--down: #D1453B;--down-bg: rgba(209,69,59,0.14);--warn: #B7791F;--warn-bg: rgba(183,121,31,0.14);--info: #5AA9E6;--info-bg: rgba(58,143,214,0.16);--chip: #FFFFFF;--b-ma50: #B7791F;--b-ma200: #B48EE6;--b-blue: #3A8FD6;--r-card: 4px;--r-sm: 3px;color-scheme: light}
 html[data-theme=light] .brand-mark{background: #FFFFFF}
@@ -3269,6 +3283,7 @@ html[data-theme=light]{--wt: 255,255,255}
 html[data-theme=light] .theme-switch{background: rgba(30,32,40,0.054)}
 html[data-theme=light] .theme-switch button[aria-pressed="true"]{background: rgba(232,89,12,0.16);color: #E8590C}
 html[data-theme=light] .pr-risk::-webkit-slider-thumb{box-shadow: 0 1px 4px rgba(30,32,40,0.077)}
+html[data-theme=light] .pr-ok{background: var(--up-bg, rgba(19,132,79,.12))}
 html[data-theme=light]{--ink:#16171B;--ink-2:#3B3E46;--muted:#6B6F78;--faint:#9195A0;--bg:#F7F7F8;--card:#FFFFFF;--card-solid:#FFFFFF;--surface:#FFFFFF;
  --wt:30,32,40;--line:rgba(30,32,40,0.12);--line-soft:rgba(30,32,40,0.08);--chip:rgba(30,32,40,0.05);--on-ink:#FFFFFF;
  --up:#13844F;--down:#D1453B;--warn:#B7791F;--acc:#E8590C;--acc-2:#F0620F;

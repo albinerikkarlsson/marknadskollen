@@ -208,7 +208,7 @@ const DEFAULT_NAMES = { AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'Nvidia', TSLA: 
 const readLS = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
 const KKEY = 'mk-koll'; // val för insyns- och blankningslarm och vad man redan sett
 // Varje del sparas för sig. Bara det som ändrats i just den här fliken skickas, så en äldre flik eller enhet kan aldrig skriva över något den inte själv ändrat.
-const PRKEY = 'mk-profil'; // profilsidan: färg, sparstil, riskval, ISK-belopp, dagens portföljbrev och Riskvakten
+const PRKEY = 'mk-profil'; // profilsidan: färg, ISK-belopp, dagens portföljbrev, Riskvakten, tema och språk
 const FIELD = { [PRKEY]: 'profil', [WKEY]: 'bevakning', 'mk-larm': 'larm', 'mk-portfolj': 'portfolj', 'mk-ova': 'ova', 'mk-koll': 'koll', 'mk-anteckningar': 'anteckningar', 'mk-ritningar': 'ritningar' };
 const DIRTY = new Set();
 // Senaste version av varje del som den här fliken vet att kontot har. Används för att räkna ut vad man själv ändrat.
@@ -225,7 +225,7 @@ function mergeField(f, cloud, local, snap) {
     const out = cloud.filter((x) => !(sm.has(key(x)) && !lm.has(key(x)))).map((x) => (lm.has(key(x)) && JSON.stringify(lm.get(key(x))) !== sm.get(key(x)) ? lm.get(key(x)) : x));
     for (const x of local) if (!sm.has(key(x)) && !out.some((y) => key(y) === key(x))) out.push(x); return out;
   }
-  if ((f === 'larm' || f === 'anteckningar' || f === 'ritningar') && cloud && local && snap && typeof cloud === 'object') {
+  if ((f === 'larm' || f === 'anteckningar' || f === 'ritningar' || f === 'profil' || f === 'koll') && cloud && local && snap && typeof cloud === 'object' && !Array.isArray(cloud)) {
     const out = { ...cloud }; for (const k of Object.keys(snap)) if (!(k in local)) delete out[k];
     for (const [k, v] of Object.entries(local)) if (JSON.stringify(v) !== JSON.stringify(snap[k])) out[k] = v; return out;
   }
@@ -5562,6 +5562,12 @@ async function loadCloud() {
   // Flytta data från metadata till tabellen en gång, och gör metadata liten igen
   if (migrate) { for (const f of Object.values(FIELD)) DIRTY.add(f); await saveNow().catch(() => {}); const t = await token(); if (t) auth('/user', { data: { bevakning: null, larm: null, portfolj: null, ova: null, namn: null } }, 'PUT', t).then((u) => { ACC.user = u; }).catch(() => {}); }
 }
+// Tema och språk följer kontot mellan enheter
+function syncLook() {
+  const pr = getProfil();
+  if (['dark', 'light', 'auto'].includes(pr.tema) && readLS('mk-theme', 'dark') !== pr.tema) { try { localStorage.setItem('mk-theme', JSON.stringify(pr.tema)); } catch { /* privat läge */ } if (typeof applyTheme === 'function') applyTheme(); }
+  if (['sv', 'en'].includes(pr.sprak) && pr.sprak !== LANG) { try { localStorage.setItem('mk-lang', pr.sprak); } catch { /* privat läge */ } setTimeout(() => location.reload(), 50); }
+}
 function applyCloud(d) {
   const skip = (f) => DIRTY.has(f); // en ändring här som inte hunnit sparas vinner
   const cloud = skip('bevakning') ? null : Array.isArray(d.bevakning) ? d.bevakning.filter((x) => typeof x === 'string') : null;
@@ -5575,6 +5581,7 @@ function applyCloud(d) {
     if (!skip('larm') && d.larm && typeof d.larm === 'object') writeLS(LKEY, first ? { ...d.larm, ...getLarm() } : d.larm);
     if (!skip('koll') && d.koll && typeof d.koll === 'object') writeLS(KKEY, d.koll);
     if (!skip('profil') && d.profil && typeof d.profil === 'object') writeLS(PRKEY, first ? { ...d.profil, ...getProfil() } : d.profil);
+    syncLook();
     for (const [k, f] of [['mk-anteckningar', 'anteckningar'], ['mk-ritningar', 'ritningar']]) if (!skip(f) && d[f] && typeof d[f] === 'object') writeLS(k, first ? { ...d[f], ...readLS(k, {}) } : d[f]);
     if (first && getPort().some((b) => b.demo)) writeLS(PKEY, getPort().filter((b) => !b.demo));
     if (!skip('portfolj') && Array.isArray(d.portfolj)) {
@@ -5694,11 +5701,86 @@ function goAfterLogin() {
 const authErr = (e) => AUTH_ERR[e?.code] || (e?.status === 400 ? 'Kontrollera uppgifterna och prova igen.' : 'Det gick inte att nå inloggningen just nu.');
 
 const PR_TABS = [['notiser', 'Notiser', 'Notifications'], ['utseende', 'Utseende', 'Appearance'], ['konto', 'Konto', 'Account'], ['uppgifter', 'Mina uppgifter', 'My data']];
-const PR_STIL = [['lang', 'Långsiktig', 'Long term'], ['utd', 'Utdelningar', 'Dividends'], ['tillv', 'Tillväxt', 'Growth'], ['lar', 'Lär mig fortfarande', 'Still learning'], ['se', 'Mest svenska bolag', 'Mostly Swedish companies'], ['index', 'Nära index', 'Close to the index']];
 const PR_FARG = ['#FF7A33', '#4CC38A', '#5B8DEF', '#B48CF2', '#F2C14E', '#E8EAED'];
 const prColor = () => (PR_FARG.includes(getProfil().farg) ? getProfil().farg : PR_FARG[0]);
 function applyProfil() { document.documentElement.style.setProperty('--av-c', prColor()); }
 applyProfil();
+
+// Konto: byta e-post och lösenord. Båda kräver nuvarande lösenord (eller en länk till e-posten för den som loggar in med Google).
+const hasPassword = () => (ACC.user?.app_metadata?.providers || [ACC.user?.app_metadata?.provider]).includes('email');
+const viaGoogle = () => (ACC.user?.app_metadata?.providers || [ACC.user?.app_metadata?.provider]).includes('google');
+function prAccountHTML() {
+  const pw = hasPassword(); const pending = ACC.user?.new_email;
+  const cur = (id) => pw ? `<label class="field"><span>${EN ? 'Current password' : 'Nuvarande lösenord'}</span><input name="cur" type="password" autocomplete="current-password" required id="${id}"></label>` : '';
+  return `<div class="pr-acc">
+    <div class="b-kv"><span>${EN ? 'Email' : 'E-post'}</span><b class="pr-em">${esc(ACC.user.email || '')}</b></div>
+    ${pending ? `<p class="small pr-pend">${EN ? 'Waiting for confirmation of' : 'Väntar på bekräftelse av'} <b>${esc(pending)}</b>. ${EN ? 'Click the link in the email to finish.' : 'Klicka på länken i mejlet för att slutföra bytet.'}</p>` : ''}
+    <div class="b-kv"><span>${EN ? 'Logs in with' : 'Loggar in med'}</span><b>${[pw ? (EN ? 'Email and password' : 'E-post och lösenord') : '', viaGoogle() ? 'Google' : ''].filter(Boolean).join(EN ? ' and ' : ' och ') || '–'}</b></div>
+    <details class="pr-chg"><summary>${EN ? 'Change email' : 'Byt e-post'}</summary>
+      ${pw || !viaGoogle() ? `<form class="stack pr-f" data-chgmail novalidate>
+        <label class="field"><span>${EN ? 'New email' : 'Ny e-post'}</span><input name="mail" type="email" autocomplete="email" required></label>
+        ${cur('pr-cur1')}
+        <div class="pr-fa"><button class="btn small" type="submit">${EN ? 'Send confirmation' : 'Skicka bekräftelse'}</button><span class="small muted" role="status" data-msg></span></div>
+        <p class="small muted" style="margin:0">${EN ? 'We send a link to the new address. The email changes only when you click it.' : 'Vi skickar en länk till den nya adressen. E-posten byts först när du klickat på länken.'}</p>
+      </form>` : `<p class="small muted" style="margin:0">${EN ? 'You log in with Google. Your email follows your Google account and is changed there.' : 'Du loggar in med Google. Din e-post följer ditt Google-konto och ändras där.'}</p>`}
+    </details>
+    <details class="pr-chg"><summary>${pw ? (EN ? 'Change password' : 'Byt lösenord') : (EN ? 'Create a password' : 'Skapa lösenord')}</summary>
+      ${pw ? `<form class="stack pr-f" data-chgpass novalidate>
+        ${cur('pr-cur2')}
+        <label class="field"><span>${EN ? 'New password, at least 8 characters' : 'Nytt lösenord, minst 8 tecken'}</span><input name="p1" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="field"><span>${EN ? 'Repeat the new password' : 'Upprepa nya lösenordet'}</span><input name="p2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <div class="pr-fa"><button class="btn small" type="submit">${EN ? 'Save password' : 'Spara lösenord'}</button><span class="small muted" role="status" data-msg></span></div>
+        <button type="button" class="linkbtn small" data-prforgot>${EN ? 'Forgot your current password?' : 'Glömt ditt nuvarande lösenord?'}</button>
+      </form>` : `<div class="stack pr-f"><p class="small muted" style="margin:0">${EN ? 'You log in with Google. Want to be able to log in with email and password too? We send a link to your email where you choose a password.' : 'Du loggar in med Google. Vill du även kunna logga in med e-post och lösenord? Vi skickar en länk till din e-post där du väljer ett lösenord.'}</p><div class="pr-fa"><button class="btn small" type="button" data-prforgot>${EN ? 'Send link' : 'Skicka länk'}</button><span class="small muted" role="status" data-msg></span></div></div>`}
+    </details>
+  </div>`;
+}
+const authMsg = (e) => {
+  const c = String(e?.code || ''); const m = String(e?.message || '');
+  if (c === 'invalid_credentials' || /invalid login/i.test(m)) return EN ? 'The current password is wrong.' : 'Nuvarande lösenordet stämmer inte.';
+  if (c === 'same_password' || /different from the old/i.test(m)) return EN ? 'The new password must differ from the old one.' : 'Det nya lösenordet måste skilja sig från det gamla.';
+  if (c === 'weak_password' || /weak|at least/i.test(m)) return EN ? 'The password is too weak. Use at least 8 characters, mixing letters and digits.' : 'Lösenordet är för svagt. Använd minst 8 tecken och blanda bokstäver och siffror.';
+  if (c === 'email_exists' || /already been registered|already registered/i.test(m)) return EN ? 'That email already belongs to another account.' : 'Den e-posten används redan av ett annat konto.';
+  if (c === 'email_address_invalid' || /invalid.*email|email.*invalid/i.test(m)) return EN ? 'Check the email address.' : 'Kontrollera e-postadressen.';
+  if (c === 'reauthentication_needed' || /reauthenticat/i.test(m)) return EN ? 'For security, log out and in again, then try once more.' : 'Av säkerhetsskäl behöver du logga ut och in igen och sedan försöka på nytt.';
+  if (c === 'over_request_rate_limit' || c === 'over_email_send_rate_limit' || e?.status === 429) return EN ? 'Too many attempts. Wait a few minutes and try again.' : 'För många försök. Vänta några minuter och försök igen.';
+  return EN ? 'Something went wrong. Try again in a while.' : 'Något gick fel. Försök igen om en stund.';
+};
+// Kontrollera nuvarande lösenord genom att logga in på nytt (ger samtidigt en färsk session)
+async function verifyPassword(pass) { const j = await auth('/token?grant_type=password', { email: ACC.user.email, password: pass }); setSession(j); return j; }
+function bindPrAccount(box) {
+  const busy = (f, on) => { const b = f.querySelector('button[type=submit], [data-prforgot].btn'); if (b) b.disabled = on; };
+  box.querySelector('[data-chgmail]')?.addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target; const msg = f.querySelector('[data-msg]'); const fd = new FormData(f);
+    const mail = String(fd.get('mail') || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { msg.textContent = EN ? 'Check the email address.' : 'Kontrollera e-postadressen.'; return; }
+    if (mail === String(ACC.user.email || '').toLowerCase()) { msg.textContent = EN ? 'That is already your email.' : 'Det är redan din e-post.'; return; }
+    busy(f, true); msg.textContent = EN ? 'Checking …' : 'Kontrollerar …';
+    try {
+      if (hasPassword()) await verifyPassword(String(fd.get('cur') || ''));
+      ACC.user = await auth('/user?redirect_to=' + encodeURIComponent(location.origin + '/konto?flik=konto'), { email: mail }, 'PUT', await token()); writeLS('mk-user', ACC.user);
+      f.reset(); msg.textContent = '';
+      const d = f.closest('.pr-chg'); d.insertAdjacentHTML('beforeend', `<p class="small pr-ok" role="status">${EN ? `Done. We sent a confirmation link to ${esc(mail)}. Your email changes when you click it. If you get an email at your current address as well, confirm there too.` : `Klart! Vi har skickat en bekräftelselänk till ${esc(mail)}. E-posten byts när du klickar på den. Får du ett mejl till din nuvarande adress också, bekräfta där med.`}</p>`);
+    } catch (err) { msg.textContent = authMsg(err); }
+    busy(f, false);
+  });
+  box.querySelector('[data-chgpass]')?.addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target; const msg = f.querySelector('[data-msg]'); const fd = new FormData(f);
+    const p1 = String(fd.get('p1') || ''), p2 = String(fd.get('p2') || '');
+    if (p1.length < 8) { msg.textContent = EN ? 'The new password needs at least 8 characters.' : 'Nya lösenordet behöver minst 8 tecken.'; return; }
+    if (p1 !== p2) { msg.textContent = EN ? 'The new passwords are not the same.' : 'De nya lösenorden är inte likadana.'; return; }
+    busy(f, true); msg.textContent = EN ? 'Checking …' : 'Kontrollerar …';
+    try { await verifyPassword(String(fd.get('cur') || '')); await auth('/user', { password: p1 }, 'PUT', await token()); f.reset(); msg.textContent = EN ? 'Your password is changed.' : 'Lösenordet är bytt.'; toast(EN ? 'Password changed' : 'Lösenordet är bytt', ''); }
+    catch (err) { msg.textContent = authMsg(err); }
+    busy(f, false);
+  });
+  box.querySelectorAll('[data-prforgot]').forEach((b) => b.addEventListener('click', async () => {
+    const msg = b.closest('.pr-f')?.querySelector('[data-msg]') || b; b.disabled = true;
+    try { await auth('/recover?redirect_to=' + encodeURIComponent(location.origin + '/konto'), { email: ACC.user.email }); const t = EN ? `We sent a link to ${ACC.user.email}.` : `Vi har skickat en länk till ${ACC.user.email}.`; if (msg !== b) msg.textContent = t; else toast(t, ''); }
+    catch (err) { if (msg !== b) msg.textContent = authMsg(err); else toast(authMsg(err), ''); }
+    b.disabled = false;
+  }));
+}
 
 function viewKonto() {
   if (locked()) {
@@ -5753,14 +5835,9 @@ async function mountKonto() {
       <aside class="b-card pr-card">
         <span class="pr-av" id="pr-av" style="background:${esc(prColor())}">${firstName() ? esc(initials()) : svg('user', 30)}</span>
         <div class="pr-name">${esc(fullName() || (EN ? 'Your profile' : 'Din profil'))}</div>
-        <div class="small muted">${since ? `${EN ? 'Member since' : 'Med sedan'} ${esc(since)}` : esc(ACC.user.email)}</div>
-        <div class="pr-sec"><span class="small muted">${EN ? 'How I invest' : 'Så sparar jag'}</span><div class="chips pr-stil">${PR_STIL.map(([k, sv, en]) => `<button type="button" class="chip-btn" data-prstil="${k}" aria-pressed="${(pr.stil || []).includes(k)}">${EN ? en : sv}</button>`).join('')}</div></div>
-        <div class="pr-sec"><span class="small muted">${EN ? 'How much risk I want' : 'Hur mycket risk jag vill ha'}</span>
-          <input type="range" class="pr-risk" min="1" max="10" step="1" value="${pr.risk || 5}" data-prrisk aria-label="${EN ? 'Risk I want, 1 to 10' : 'Risk jag vill ha, 1 till 10'}">
-          <div class="pr-rl small muted"><span>${EN ? 'Calm' : 'Lugnt'}</span><b class="num" id="pr-rv">${pr.risk ? `${pr.risk} ${EN ? 'of' : 'av'} 10` : (EN ? 'Not chosen' : 'Inte valt')}</b><span>${EN ? 'A lot' : 'Mycket'}</span></div>
-          <p class="pr-cmp small" id="pr-cmp">${getPort().length ? (EN ? 'Comparing with your portfolio …' : 'Jämför med din portfölj …') : (EN ? 'Add your holdings to compare with your portfolio.' : 'Lägg in dina innehav så jämför vi med din portfölj.')}</p></div>
+        <div class="pr-mail">${esc(ACC.user.email || '')}</div>
+        ${since ? `<div class="small muted">${EN ? 'Member since' : 'Med sedan'} ${esc(since)}</div>` : ''}
         <div class="pr-stats"><a href="/bevakning" data-link><b class="num">${n}</b><span class="small muted">${EN ? 'watched' : 'bevakar'}</span></a><a href="/bevakning" data-link><b class="num">${l}</b><span class="small muted">${EN ? 'price alerts' : 'prislarm'}</span></a><span><b class="num">${nt}</b><span class="small muted">${EN ? 'notes' : 'anteckningar'}</span></span></div>
-        <p class="small faint" style="margin:0">${EN ? 'Only you see this. It is used to show your own profile, never to suggest stocks.' : 'Bara du ser det här. Det används för att visa din egen profil, aldrig för att föreslå aktier.'}</p>
       </aside>
       <div class="pr-main">
         <div class="b-segc pr-tabs" role="tablist" aria-label="${EN ? 'Profile' : 'Profil'}">${PR_TABS.map(([k, sv, en]) => `<button type="button" role="tab" data-prtab="${k}" aria-selected="${k === tab}">${EN ? en : sv}</button>`).join('')}</div>
@@ -5783,7 +5860,7 @@ async function mountKonto() {
         <section class="b-card pr-p" data-prp="konto" ${tab === 'konto' ? '' : 'hidden'}>
           <h2 class="b-lbl">${EN ? 'Account' : 'Konto'}</h2>
           <form class="stack" style="gap:8px" data-nameform><label class="field"><span>${EN ? 'Name' : 'Namn'}</span><input name="name" type="text" maxlength="60" autocomplete="name" value="${esc(fullName())}" required></label><div style="display:flex;gap:10px;align-items:center"><button class="btn ghost small" type="submit">${EN ? 'Save name' : 'Spara namn'}</button><span class="small muted" data-namemsg role="status"></span></div></form>
-          <div class="b-kv"><span>${EN ? 'Email' : 'E-post'}</span><b>${esc(ACC.user.email)}</b></div>
+          ${prAccountHTML()}
           <p class="small muted" style="margin:0">${EN ? 'Your watchlist, alerts and portfolio are saved on the account and show up when you log in on your phone or computer.' : 'Din bevakning, dina larm och din portfölj sparas på kontot och syns när du loggar in på mobilen eller datorn.'}</p>
           <div class="chips"><button class="btn ghost" type="button" data-logout>${EN ? 'Log out' : 'Logga ut'}</button>${installHTML()}</div>
         </section>
@@ -5796,15 +5873,10 @@ async function mountKonto() {
     </div>`;
     // Profilens val sparas direkt på kontot
     box.querySelectorAll('[data-prtab]').forEach((t) => t.addEventListener('click', () => { const k = t.dataset.prtab; box.querySelectorAll('[data-prtab]').forEach((x) => x.setAttribute('aria-selected', String(x === t))); box.querySelectorAll('[data-prp]').forEach((x) => { x.hidden = x.dataset.prp !== k; }); history.replaceState(null, '', `/konto?flik=${k}`); }));
-    box.querySelectorAll('[data-prstil]').forEach((c) => c.addEventListener('click', () => { const on = c.getAttribute('aria-pressed') !== 'true'; c.setAttribute('aria-pressed', String(on)); const st = new Set(getProfil().stil || []); if (on) st.add(c.dataset.prstil); else st.delete(c.dataset.prstil); setProfil({ stil: [...st] }); }));
     box.querySelectorAll('[data-prfarg]').forEach((c) => c.addEventListener('click', () => { setProfil({ farg: c.dataset.prfarg }); applyProfil(); box.querySelectorAll('[data-prfarg]').forEach((x) => x.setAttribute('aria-pressed', String(x === c))); const a = $('#pr-av'); if (a) a.style.background = c.dataset.prfarg; }));
-    let pfRisk = null;
-    const cmp = () => { const el = $('#pr-cmp'); const v = getProfil().risk; if (!el || pfRisk == null) return; const r = Math.round(pfRisk * 10) / 10;
-      el.innerHTML = !v ? `${EN ? 'Your portfolio has risk check' : 'Din portfölj har riskkoll'} <b class="num">${nf(r, 1)}</b>. ${EN ? 'Choose above to compare.' : 'Välj ovan för att jämföra.'}` : `${EN ? 'Your portfolio has risk check' : 'Din portfölj har riskkoll'} <b class="num ${LV[lvlOf(r)]?.c || ''}">${nf(r, 1)}</b>, ${Math.abs(r - v) <= 1 ? (EN ? 'close to what you chose.' : 'nära det du valt.') : r > v ? (EN ? 'higher than what you chose.' : 'högre än det du valt.') : (EN ? 'lower than what you chose.' : 'lägre än det du valt.')}`; };
-    box.querySelector('[data-prrisk]').addEventListener('input', (e) => { const v = Number(e.target.value); $('#pr-rv').textContent = `${v} ${EN ? 'of' : 'av'} 10`; setProfil({ risk: v }); cmp(); });
-    if (getPort().length) pfData(getPort()).then((pd) => { pfRisk = pd?.risk ?? null; if (pfRisk == null) { const el = $('#pr-cmp'); if (el) el.textContent = EN ? 'The risk check for your portfolio is missing right now.' : 'Riskkollen för din portfölj saknas just nu.'; } else cmp(); }).catch(() => {});
     box.querySelector('[data-prdagsbrev]').addEventListener('change', (e) => { setProfil({ dagsbrev: e.target.checked }); const m = box.querySelector('[data-vbmsg]'); if (m) m.textContent = e.target.checked ? (EN ? `Done. The first letter comes after the next Stockholm close, to ${ACC.user.email}.` : `Klart! Första brevet kommer när Stockholmsbörsen stängt nästa börsdag, till ${ACC.user.email}.`) : (EN ? 'The daily letter is off.' : 'Dagens portföljbrev är avstängt.'); });
     box.querySelector('[data-prvakt]').addEventListener('change', (e) => setProfil({ vakt: e.target.checked }));
+    bindPrAccount(box);
     box.querySelector('[data-knotify]')?.addEventListener('click', async (e) => { const r = await askNotify(); e.target.remove(); box.querySelector('[data-knst]').textContent = r === 'granted' ? 'Notiser är på i den här webbläsaren.' : 'Notiserna slogs inte på.'; });
     box.querySelector('[data-veckobrev]')?.addEventListener('change', async (e) => {
       const on = e.target.checked; const m = box.querySelector('[data-vbmsg]');
@@ -6633,7 +6705,7 @@ async function startI18n() {
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
-function setLang(l) { try { localStorage.setItem('mk-lang', l); } catch { /* privat läge */ } location.reload(); }
+function setLang(l) { try { localStorage.setItem('mk-lang', l); } catch { /* privat läge */ } if (ACC.user) { setProfil({ sprak: l }); Promise.race([saveNow(), new Promise((r) => setTimeout(r, 2500))]).catch(() => {}).finally(() => location.reload()); return; } location.reload(); }
 const langSwitch = () => `<div class="lang-switch" role="group" aria-label="${EN ? 'Language' : 'Språk'}" data-noi18n>
   <button type="button" data-lang="sv" aria-pressed="${!EN}" title="Svenska"><span>SV</span></button><button type="button" data-lang="en" aria-pressed="${EN}" title="English"><span>EN</span></button></div>`;
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang); });
@@ -6650,7 +6722,7 @@ function applyTheme() {
   document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === p)));
 }
 const themeSwitch = (short) => `<div class="theme-switch" role="group" aria-label="${EN ? 'Appearance' : 'Utseende'}" data-noi18n>${THEMES.map(([k, sv, en]) => `<button type="button" data-theme-set="${k}" aria-pressed="${themePick() === k}">${short && k === 'auto' ? 'Auto' : (EN ? en : sv)}</button>`).join('')}</div>`;
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-set]'); if (b) { writeLS('mk-theme', b.dataset.themeSet); applyTheme(); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-set]'); if (b) { writeLS('mk-theme', b.dataset.themeSet); if (ACC.user) setProfil({ tema: b.dataset.themeSet }); applyTheme(); } });
 LIGHT_MQ?.addEventListener?.('change', () => { if (themePick() === 'auto') applyTheme(); });
 
 
