@@ -7155,10 +7155,9 @@ function viewOversiktF() {
   ${installBanner()}
   <div class="ovf">
     <div class="b-card ovf-tick" aria-label="${EN ? 'The market' : 'Marknaden'}">
-      <span class="ovf-st" data-ovfst="sto"><i class="ovf-dot"></i><span>Stockholm</span></span>
-      <span class="ovf-st" data-ovfst="nyc"><i class="ovf-dot"></i><span>New York</span></span>
+      <div class="ovf-sts"><span class="ovf-st" data-ovfst="sto"><i class="ovf-dot"></i><span>Stockholm</span></span><span class="ovf-st" data-ovfst="nyc"><i class="ovf-dot"></i><span>New York</span></span></div>
       <i class="ovf-sep" aria-hidden="true"></i>
-      ${OVF_MK.map(([s, n]) => `<a class="ovf-tk" href="/bolag/${encodeURIComponent(s)}" data-link><span class="muted">${esc(n)}</span><b class="num" data-ovfq="${esc(s)}">…</b></a>`).join('')}
+      <div class="ovf-tks">${OVF_MK.map(([s, n]) => `<a class="ovf-tk" href="/bolag/${encodeURIComponent(s)}" data-link><span class="muted">${esc(n)}</span><b class="num" data-ovfq="${esc(s)}">…</b></a>`).join('')}</div>
     </div>
     <div class="ovf-col">
       <section class="ovf-hero" aria-label="${EN ? 'Your portfolio' : 'Din portfölj'}">

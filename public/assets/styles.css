@@ -3003,10 +3003,12 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
 .ovf .b-lbl { text-transform: none; letter-spacing: -0.005em; font-size: 15px; font-weight: 600; color: var(--ink); }
 .ovf .up { color: var(--up); } .ovf .down { color: var(--down); } .ovf .faint { color: var(--faint); }
 .ovf-tick { display: flex !important; flex-direction: row !important; align-items: center; justify-content: center; gap: 8px 18px; flex-wrap: wrap; padding: 11px 18px !important; font-size: 13.5px; }
+.ovf-sts, .ovf-tks { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 18px; }
 .ovf-st { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); white-space: nowrap; }
 .ovf-dot { width: 7px; height: 7px; border-radius: 50%; background: #5F6570; flex: none; }
 .ovf-st.on .ovf-dot { background: var(--up); box-shadow: 0 0 0 3px var(--up-bg); }
 .ovf-sep { width: 1px; height: 18px; background: var(--line); flex: none; }
+@media (max-width: 1240px) { .ovf-sep { display: none; } }
 .ovf-tk { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink); text-decoration: none; white-space: nowrap; }
 .ovf-tk:hover .muted { color: var(--ink); }
 .ovf-tk b { font-weight: 600; }
@@ -3059,8 +3061,11 @@ a.ovf-r:hover .ovf-n b { color: #FF9A5C; }
 a.ovf-wr:hover > b:first-child { color: #FF9A5C; }
 @media (max-width: 760px) {
   .ovf { gap: 12px; }
-  .ovf-tick { justify-content: flex-start; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding: 10px 14px !important; gap: 16px; font-size: 13px; }
-  .ovf-tick::-webkit-scrollbar { display: none; }
+  .ovf-tick { flex-direction: column !important; align-items: stretch; gap: 8px; padding: 10px 0 10px 14px !important; font-size: 13px; }
+  .ovf-sts { justify-content: flex-start; gap: 4px 14px; font-size: 12.5px; padding-right: 14px; }
+  .ovf-sep { display: none; }
+  .ovf-tks { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 16px; padding-right: 14px; }
+  .ovf-tks::-webkit-scrollbar { display: none; }
   .ovf-col { gap: 12px; }
   .ovf-hero { padding-top: 4px; }
   .ovf-val b { font-size: 44px; } .ovf-val span { font-size: 19px; }
