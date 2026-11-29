@@ -2940,6 +2940,9 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   .pa-stats::-webkit-scrollbar { display: none; }
   .pa-stats > * { flex: none; min-width: 116px; }
   .pa-stats > * b, .pa-stats .num { white-space: nowrap; }
+  .pa-pd { flex-wrap: wrap; gap: 6px 10px !important; align-items: center; }
+  .pa-pd .p-daybtn { white-space: nowrap; font-size: 12.5px !important; }
+  .pa-pd .b-px-t { white-space: nowrap; font-size: 12px; }
 
   .p-tl .chart-head { gap: 4px 12px !important; font-size: 12.5px !important; }
   .p-tl .chart-head * { font-size: 12.5px !important; }
