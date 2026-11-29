@@ -23,7 +23,7 @@ def build(src, P):
         '#F2C14E': P['warn'], '#E7B547': P['warn'], '#C58A00': P['warn'],
         '#08090C': P['bg'], '#0F1115': P['bg'], '#050506': P['bg'], '#0B0D11': P['card'], '#12141A': P['card'], '#12151A': P['card'],
         '#14161C': P['surface'], '#171A20': P['card'], '#1C2027': P['surface'], '#2A2B30': P['surface'], '#20242C': P['surface'], '#252A33': P['surface'],
-        '#12233A': P['surface'], '#1F3A5F': P['surface'], '#3A3F48': 'rgba(%d,%d,%d,0.18)' % t, '#2A2F38': 'rgba(%d,%d,%d,0.14)' % t,
+        '#12233A': P['surface'], '#16263D': P['surface'], '#1F3A5F': P['surface'], '#3A3F48': 'rgba(%d,%d,%d,0.18)' % t, '#2A2F38': 'rgba(%d,%d,%d,0.14)' % t,
     }
     def col(m):
         s = m.group(0)
@@ -32,7 +32,10 @@ def build(src, P):
             if len(k) == 4: k = '#' + ''.join(c * 2 for c in k[1:])
             if k in ('#F4F4F2', '#E8EAED', '#C9CDD4') and CUR['prop'].startswith('background'): return s
             if k == '#FFFFFF' and CUR['prop'] == 'color' and not CUR['keep']: return P['ink']
-            return hexmap.get(k, s)
+            if k in hexmap: return hexmap[k]
+            rr, gg, bb = rgb(k)
+            if max(rr, gg, bb) < 48 and CUR['prop'].startswith('background'): return P['card']  # andra mörka ytor
+            return s
         nums = [x.strip() for x in s[s.index('(') + 1:-1].split(',')]
         r, g, b = (int(float(x)) for x in nums[:3]); a = float(nums[3]) if len(nums) > 3 else 1
         if (r, g, b) == (255, 255, 255):
