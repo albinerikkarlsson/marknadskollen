@@ -269,7 +269,7 @@ const NAV = [
     { id: 'jamfor', href: '/jamfor', label: 'Jämför', icon: 'compare' },
     { id: 'bevakning', href: '/bevakning', label: 'Bevakning', icon: 'star', badge: true }
   ] },
-  { group: 'Konto', items: [{ id: 'konto', href: '/konto', label: 'Logga in', icon: 'user' }, { id: 'plus', href: '/plus', label: 'Plus', icon: 'spark' }, { id: 'start', href: '/start', label: 'Startsidan', icon: 'logo' }, { id: 'om', href: '/om', label: 'Om oss', icon: 'info' }] }
+  { group: 'Konto', items: [{ id: 'konto', href: '/konto', label: 'Logga in', icon: 'user' }, { id: 'start', href: '/start', label: 'Startsidan', icon: 'logo' }, { id: 'om', href: '/om', label: 'Om oss', icon: 'info' }] }
 ];
 
 function sidebar(active) {
@@ -1532,13 +1532,6 @@ async function nxAi() {
     const top = syms.sort((a, b) => (qty[b] * (q[b]?.kurs || 0)) - (qty[a] * (q[a]?.kurs || 0))).slice(0, 5);
     box.innerHTML = `<div class="b-ch">${tag}<h2 class="b-lbl">${EN ? 'Your stocks' : 'Dina aktier'}</h2></div>${top.map((s) => `<div class="nx-ar" data-nxai="${esc(s)}"><a href="/bolag/${encodeURIComponent(s)}" data-link class="nx-an"><b data-noi18n>${esc(ovName(s))}</b>${q[s]?.d1 != null ? `<span class="num ${tone(q[s].d1)}">${pct(q[s].d1)} ${tradedToday(q[s].tid) ? (EN ? 'today' : 'i dag') : ''}</span>` : ''}</a><div class="nx-at">${loading(EN ? 'AI is reading the news …' : 'AI läser nyheterna …')}</div></div>`).join('')}${note}`;
     box.hidden = false;
-    // Utan Plus: den största aktien sammanfattas, resten visas låst. De låsta sammanfattas inte, så det kostar inget.
-    if (!isPlus() && top.length > 1) {
-      const rest = top.slice(1);
-      box.querySelectorAll('.nx-ar').forEach((r, i) => { if (i > 0) r.remove(); });
-      box.querySelector('.nx-fine').insertAdjacentHTML('beforebegin', plusLock(rest.map((s) => `<div class="nx-ar"><span class="nx-an"><b>${esc(ovName(s))}</b></span><div class="nx-at"><p>${EN ? 'A short summary of the latest news about the company and what it means.' : 'En kort sammanfattning av de senaste nyheterna om bolaget och vad de handlar om.'}</p></div></div>`).join(''), EN ? `${rest.length} more summaries are waiting` : `${rest.length} sammanfattningar till väntar`, EN ? 'AI reads the news about all your stocks.' : 'AI läser nyheterna om alla dina aktier.'));
-      top.length = 1;
-    }
     await Promise.all(top.map(async (s) => {
       const d = await api(`/api/summary?s=${encodeURIComponent(s)}&namn=${encodeURIComponent(ovName(s))}${EN ? '&lang=en' : ''}`, 60 * 60e3).catch(() => null);
       const el = document.querySelector(`[data-nxai="${CSS.escape(s)}"] .nx-at`); if (!el) return;
@@ -1709,76 +1702,6 @@ function mountNyheter() {
   load();
 }
 
-/* ================= Prissidan för Plus ================= */
-const PL_FREE = [[1, 'Översikten, grafen och dina innehav', 'The overview, the chart and your holdings'], [1, 'Riskkoll på alla bolag', 'Risk check on every company'], [1, 'Nyheter från alla källor', 'News from every source'], [1, 'Portfölj och ISK-kalkyl', 'Portfolio and ISK calculator'], [1, 'AI-sammanfattning av din största aktie', 'AI summary of your largest stock'], [1, 'Riskvaktens senaste händelse', 'Riskvakten’s latest event'], [1, '3 prislarm', '3 price alerts'], [0, 'Dagens portföljbrev', 'Today’s portfolio letter']];
-const PL_PLUS = [[1, 'Allt i Gratis', 'Everything in Free'], [1, 'AI-sammanfattning av alla dina aktier', 'AI summary of all your stocks'], [1, 'Riskvakten: alla händelser och notiser om rapporter, insynsaffärer, blankning och ändrad risk', 'Riskvakten: every event and notifications about reports, insider trades, short selling and changed risk'], [1, 'Dagens portföljbrev efter börsens stängning', 'Today’s portfolio letter after the close'], [1, 'Obegränsat antal prislarm', 'Unlimited price alerts']];
-const plLi = (xs) => xs.map(([ok, sv, en]) => `<li class="${ok ? 'ok' : 'no'}"><i aria-hidden="true">${ok ? '✓' : '–'}</i><span>${esc(EN ? en : sv)}</span></li>`).join('');
-function viewPlus() {
-  const q = new URLSearchParams(location.search);
-  const faq = [
-    [EN ? 'Can I cancel whenever I like?' : 'Kan jag säga upp när jag vill?', EN ? 'Yes. You cancel under My account with one click and keep Plus until the end of the period you have paid for.' : 'Ja. Du säger upp under Mitt konto med ett klick och har kvar Plus perioden ut som du har betalat för.'],
-    [EN ? 'What happens after 14 days?' : 'Vad händer efter 14 dagar?', EN ? `Plus continues at the price you chose. Three days before, a reminder shows on the overview, so you have time to decide.` : `Plus fortsätter till priset du valde. Tre dagar innan syns en påminnelse på Översikt, så att du hinner bestämma dig.`],
-    [EN ? 'Is this investment advice?' : 'Är det investeringsråd?', EN ? 'No. Finanskollen shows facts and risk so you can make your own decisions. Nothing is a recommendation to buy or sell.' : 'Nej. Finanskollen visar fakta och risk så att du kan fatta egna beslut. Inget är en rekommendation att köpa eller sälja.'],
-    [EN ? 'How do I pay?' : 'Hur betalar jag?', EN ? 'By card, Apple Pay or Google Pay through Stripe. We never see your card details.' : 'Med kort, Apple Pay eller Google Pay via Stripe. Vi ser aldrig dina kortuppgifter.'],
-    [EN ? 'Can I regret my purchase?' : 'Kan jag ångra köpet?', EN ? 'Yes. You have 14 days right of withdrawal under the Distance Contracts Act. Contact us and we refund you.' : 'Ja. Du har 14 dagars ångerrätt enligt distansavtalslagen. Kontakta oss så får du pengarna tillbaka.']
-  ];
-  const rows = [[EN ? 'AI summary' : 'AI-sammanfattning', EN ? 'Largest stock' : 'Största aktien', EN ? 'All your stocks' : 'Alla dina aktier'], ['Riskvakten', EN ? 'Latest event' : 'Senaste händelsen', EN ? 'Everything, with notifications' : 'Allt, med notiser'], [EN ? 'Portfolio letter' : 'Portföljbrev', '–', EN ? 'Every trading day' : 'Varje börsdag'], [EN ? 'Price alerts' : 'Prislarm', '3', EN ? 'Unlimited' : 'Obegränsat'], [EN ? 'Overview, news, risk check, portfolio' : 'Översikt, nyheter, riskkoll, portfölj', '✓', '✓']];
-  return `
-  ${topbar([['Översikt', '/oversikt'], ['Plus', '/plus']])}
-  <div class="pl">
-    ${q.get('klart') ? `<div class="pl-ok" id="pl-ok" role="status">${loading(EN ? 'Activating Plus …' : 'Plus aktiveras …')}</div>` : ''}
-    <header class="pl-head"><h1>${EN ? 'See everything that happens in your stocks' : 'Se allt som händer i dina aktier'}</h1><p class="muted">${EN ? 'Plus reads the news for you, watches the risk and tells you when something happens.' : 'Plus läser nyheterna åt dig, vaktar risken och säger till när något händer.'}</p>
-      <div class="pl-tg" role="tablist" aria-label="${EN ? 'Billing' : 'Betalning'}"><button type="button" role="tab" data-plper="manad" aria-selected="true">${EN ? 'Monthly' : 'Månad'}</button><button type="button" role="tab" data-plper="ar" aria-selected="false">${EN ? `Yearly · save ${PLUS_PRIS.manad * 12 - PLUS_PRIS.ar} kr` : `År · spara ${PLUS_PRIS.manad * 12 - PLUS_PRIS.ar} kr`}</button></div></header>
-    <div class="pl-cards">
-      <section class="pl-c"><h2>Gratis</h2><div class="pl-pr"><b class="num">0 kr</b></div><p class="small muted">${EN ? 'Forever. No card needed.' : 'För alltid. Inget kort behövs.'}</p><ul class="pl-li">${plLi(PL_FREE)}</ul><div class="pl-sp"></div><span class="btn ghost pl-btn" aria-disabled="true">${locked() ? (EN ? 'Free without an account' : 'Gratis utan konto') : isPlus() ? (EN ? 'Included in Plus' : 'Ingår i Plus') : (EN ? 'You have Free' : 'Du har Gratis')}</span></section>
-      <section class="pl-c plus"><div class="pl-ch"><h2>Plus</h2><span class="plus-b" id="pl-gr" hidden></span></div><div class="pl-pr"><b class="num" id="pl-pris">${PLUS_PRIS.manad} kr</b><span class="muted" id="pl-per">${EN ? '/month' : '/mån'}</span><span class="faint" id="pl-old"></span></div><p class="small muted" id="pl-sub">${EN ? 'VAT included. Cancel whenever you like.' : 'Moms ingår. Säg upp när du vill.'}</p><div id="pl-meter"></div><ul class="pl-li">${plLi(PL_PLUS)}</ul><div class="pl-sp"></div><div id="pl-act"></div></section>
-    </div>
-    <div class="pl-more">
-      <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'Compare' : 'Jämför'}</h2></div><table class="pl-cmp"><thead><tr><th scope="col"><span class="sr-only">${EN ? 'Feature' : 'Funktion'}</span></th><th scope="col">Gratis</th><th scope="col" class="acc">Plus</th></tr></thead><tbody>${rows.map(([a, b, c]) => `<tr><th scope="row">${esc(a)}</th><td>${esc(b)}</td><td><b>${esc(c)}</b></td></tr>`).join('')}</tbody></table></section>
-      <section class="b-card"><div class="b-ch"><h2 class="b-lbl">${EN ? 'Questions' : 'Vanliga frågor'}</h2></div>${faq.map(([qq, a]) => `<details class="pl-q"><summary>${esc(qq)}</summary><p class="small muted">${esc(a)}</p></details>`).join('')}</section>
-    </div>
-    <p class="small faint pl-legal">${EN ? 'Plus renews automatically each month or year until you cancel. Prices include 25 % VAT. Payment is handled by Stripe. Finanskollen gives no investment advice.' : 'Plus förnyas automatiskt varje månad eller år tills du säger upp. Priserna är inklusive 25 % moms. Betalningen sköts av Stripe. Finanskollen ger inga investeringsråd.'}</p>
-  </div>
-  ${footer()}`;
-}
-async function mountPlus() {
-  let per = 'manad'; let gr = null;
-  const act = () => {
-    const el = $('#pl-act'); if (!el) return;
-    if (isPlus()) { el.innerHTML = `<p class="pl-have">${esc(plusStatusTxt())}</p><button class="btn pl-btn" type="button" data-portal>${EN ? 'Manage subscription' : 'Hantera abonnemang'}</button>`; return; }
-    const trial = plusTrial();
-    el.innerHTML = `<button class="btn plus-btn pl-btn" type="button" data-plbuy>${locked() ? (EN ? 'Create an account and try free' : 'Skapa konto och prova gratis') : plusCtaTxt()}</button><p class="small faint pl-note">${trial ? (EN ? 'Nothing is charged until day 15. Cancel with one click.' : 'Inget dras förrän dag 15. Säg upp med ett klick.') : (EN ? 'Cancel whenever you like.' : 'Säg upp när du vill.')}</p>`;
-  };
-  const price = () => {
-    const ar = per === 'ar'; const g = gr?.finns && !ar && gr.rabatt ? gr : null;
-    $('#pl-pris').textContent = `${g ? PLUS_PRIS.manad - g.rabatt : ar ? PLUS_PRIS.ar : PLUS_PRIS.manad} kr`;
-    $('#pl-per').textContent = ar ? (EN ? '/year' : '/år') : (EN ? '/month' : '/mån');
-    $('#pl-old').textContent = g ? `${PLUS_PRIS.manad} kr` : '';
-    $('#pl-sub').textContent = ar ? (EN ? `That is about ${Math.round(PLUS_PRIS.ar / 12)} kr a month. VAT included.` : `Det blir ungefär ${Math.round(PLUS_PRIS.ar / 12)} kr i månaden. Moms ingår.`) : g ? (EN ? 'Founder price for as long as you stay. VAT included.' : 'Grundarpriset gäller så länge du är medlem. Moms ingår.') : (EN ? 'VAT included. Cancel whenever you like.' : 'Moms ingår. Säg upp när du vill.');
-    $('#pl-gr').hidden = !g; if (g) $('#pl-gr').textContent = EN ? 'Founder price' : 'Grundarpris';
-    // Mätaren räknar de riktiga grundarplatserna hos Stripe
-    $('#pl-meter').innerHTML = g && g.totalt ? `<div class="pl-m"><span><b>${EN ? `${g.kvar} of ${g.totalt} places left` : `${g.kvar} av ${g.totalt} platser kvar`}</b></span><i><i style="width:${Math.round((1 - g.kvar / g.totalt) * 100)}%"></i></i></div>` : '';
-  };
-  $('.pl-tg').addEventListener('click', (e) => { const b = e.target.closest('[data-plper]'); if (!b) return; per = b.dataset.plper; document.querySelectorAll('[data-plper]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); price(); });
-  $('.pl').addEventListener('click', async (e) => {
-    const p = e.target.closest('[data-portal]'); if (p) { openPortal(p); return; }
-    const b = e.target.closest('[data-plbuy]'); if (!b) return;
-    if (locked()) { writeLS('mk-efter-login', '/plus'); navigate('/konto?ny=1'); return; }
-    b.disabled = true; b.textContent = EN ? 'Opening the payment …' : 'Öppnar betalningen …';
-    try { location.href = await plusCall('checkout', { plan: per }); }
-    catch (err) { b.disabled = false; act(); toast(EN ? 'The payment could not be opened' : 'Betalningen kunde inte öppnas', err.status === 503 ? (EN ? 'Plus is not switched on yet.' : 'Plus är inte påslaget än.') : (EN ? 'Try again in a while.' : 'Prova igen om en stund.')); }
-  });
-  price(); act();
-  api('/api/plus/grundare', 60e3).then((d) => { gr = d; if ($('#pl-pris')) price(); }).catch(() => {});
-  // Tillbaka från Stripe: vänta tills Stripe har sagt till vår server
-  if (new URLSearchParams(location.search).get('klart')) {
-    for (let i = 0; i < 12 && $('#pl-ok'); i++) { await loadPlus(); if (isPlus()) break; await new Promise((r) => setTimeout(r, 2500)); }
-    const ok = $('#pl-ok'); if (!ok) return;
-    ok.innerHTML = isPlus() ? `<b>${EN ? 'Welcome to Plus!' : 'Välkommen till Plus!'}</b> <span class="muted">${esc(plusStatusTxt())}. ${EN ? 'Everything is unlocked now.' : 'Allt är upplåst nu.'}</span>` : `<b>${EN ? 'Thanks! The payment is registered.' : 'Tack! Betalningen är registrerad.'}</b> <span class="muted">${EN ? 'Plus can take a minute to show. Reload the page in a while.' : 'Det kan ta en minut innan Plus syns. Ladda om sidan om en stund.'}</span>`;
-    act(); history.replaceState(null, '', '/plus');
-  }
-}
-
 /* ================= Bevakning ================= */
 function viewBevakning() {
   return `
@@ -1837,7 +1760,6 @@ async function mountBevakning() {
   $('.main').addEventListener('change', (e) => {
     const sel = e.target.closest('[data-larm]'); if (!sel) return;
     const l = getLarm(); const v = Number(sel.value);
-    if (v && !l[sel.dataset.larm] && !isPlus() && Object.keys(l).length >= 3) { sel.value = '0'; toast(EN ? 'You have used your 3 price alerts' : 'Du har använt dina 3 prislarm', EN ? 'With Plus you can have as many as you like. Tap to see Plus.' : 'Med Plus kan du ha hur många du vill. Tryck för att se Plus.', '/plus'); return; }
     if (v) l[sel.dataset.larm] = v; else delete l[sel.dataset.larm];
     writeLS(LKEY, l);
     if (v && 'Notification' in window && Notification.permission === 'default') askNotify().then(draw); else draw();
@@ -5705,38 +5627,6 @@ async function rest(path, { method = 'GET', body, prefer } = {}) {
   if (!res.ok) throw Object.assign(new Error(j?.message || 'REST ' + res.status), { status: res.status, code: j?.code });
   return j;
 }
-/* ================= Finanskollen Plus ================= */
-// Vem som har Plus står i tabellen plus i Supabase. Stripe uppdaterar den via vår webhook.
-const isPlus = () => { const p = ACC.plus; return !!p && ['active', 'trialing'].includes(p.status) && (!p.period_slut || Date.parse(p.period_slut) > Date.now()); };
-async function loadPlus() {
-  if (!ACC.user) { ACC.plus = null; return null; }
-  try { const r = await rest(`plus?select=status,plan,period_slut,prov_slut,avslutas,prov_anvand&user_id=eq.${encodeURIComponent(ACC.user.id)}`); ACC.plus = r?.[0] || null; } catch { ACC.plus = null; }
-  return ACC.plus;
-}
-async function plusCall(path, body) {
-  const t = await token(); if (!t) throw Object.assign(new Error('login'), { status: 401 });
-  const r = await fetch('/api/plus/' + path, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
-  const j = await r.json().catch(() => ({})); if (!r.ok || !j.url) throw Object.assign(new Error(j.error || 'fel'), { status: r.status }); return j.url;
-}
-const PLUS_PRIS = { manad: 49, ar: 449 };
-const plusTrial = () => !ACC.plus?.prov_anvand;
-const plusCtaTxt = () => (plusTrial() ? (EN ? 'Try Plus free for 14 days' : 'Prova Plus gratis i 14 dagar') : (EN ? 'Get Plus' : 'Skaffa Plus'));
-const plusBadge = () => '<span class="plus-b">Plus</span>';
-// Låst innehåll: syns suddigt bakom en knapp till Plus. Innehållet är riktigt, inget påhittat.
-const plusLock = (html, title, sub) => `<div class="plus-lock"><div class="plus-blur" aria-hidden="true" inert>${html}</div><div class="plus-cta"><b>${esc(title)}</b>${sub ? `<span class="small muted">${esc(sub)}</span>` : ''}<a class="btn plus-btn" href="/plus" data-link>${plusCtaTxt()}</a></div></div>`;
-async function openPortal(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = EN ? 'Opening …' : 'Öppnar …'; }
-  try { location.href = await plusCall('portal'); }
-  catch { if (btn) { btn.disabled = false; btn.textContent = EN ? 'Manage subscription' : 'Hantera abonnemang'; } toast(EN ? 'It did not work right now' : 'Det gick inte just nu', EN ? 'Try again in a while.' : 'Prova igen om en stund.'); }
-}
-const plusDay = (iso) => new Date(iso).toLocaleDateString(L, { day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' });
-function plusStatusTxt() {
-  const p = ACC.plus; if (!isPlus()) return EN ? 'You have Free' : 'Du har Gratis';
-  if (p.status === 'trialing' && p.prov_slut) return p.avslutas ? (EN ? `Trial until ${plusDay(p.prov_slut)}, then it ends` : `Provperiod till ${plusDay(p.prov_slut)}, sedan avslutas den`) : (EN ? `Trial until ${plusDay(p.prov_slut)}` : `Provperiod till ${plusDay(p.prov_slut)}`);
-  if (p.avslutas && p.period_slut) return EN ? `Plus until ${plusDay(p.period_slut)}, then it ends` : `Plus till ${plusDay(p.period_slut)}, sedan avslutas det`;
-  return p.period_slut ? (EN ? `Plus, renews ${plusDay(p.period_slut)}` : `Plus, förnyas ${plusDay(p.period_slut)}`) : 'Plus';
-}
-
 const tableMissing = (e) => e?.status === 404 || e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST106';
 // Kontot är facit. Första gången på en enhet slås den lokala listan ihop med kontots.
 async function loadCloud() {
@@ -5747,7 +5637,6 @@ async function loadCloud() {
     if (rows?.length) { d = rows[0].data || {}; ACC.veckobrev = !!rows[0].veckobrev; } else migrate = true;
   } catch (e) { ACC.table = tableMissing(e) ? false : ACC.table; }
   if (!d) d = ACC.user?.user_metadata || {};
-  await loadPlus().catch(() => null);
   applyCloud(d);
   if (!migrate && DIRTY.size) saveNow().catch(() => {});
   // Flytta data från metadata till tabellen en gång, och gör metadata liten igen
@@ -5891,7 +5780,7 @@ function goAfterLogin() {
 }
 const authErr = (e) => AUTH_ERR[e?.code] || (e?.status === 400 ? 'Kontrollera uppgifterna och prova igen.' : 'Det gick inte att nå inloggningen just nu.');
 
-const PR_TABS = [['notiser', 'Notiser', 'Notifications'], ['plus', 'Plus', 'Plus'], ['utseende', 'Utseende', 'Appearance'], ['konto', 'Konto', 'Account'], ['uppgifter', 'Mina uppgifter', 'My data']];
+const PR_TABS = [['notiser', 'Notiser', 'Notifications'], ['utseende', 'Utseende', 'Appearance'], ['konto', 'Konto', 'Account'], ['uppgifter', 'Mina uppgifter', 'My data']];
 const PR_FARG = ['#FF7A33', '#4CC38A', '#5B8DEF', '#B48CF2', '#F2C14E', '#E8EAED'];
 const prColor = () => (PR_FARG.includes(getProfil().farg) ? getProfil().farg : PR_FARG[0]);
 function applyProfil() { document.documentElement.style.setProperty('--av-c', prColor()); }
@@ -6032,15 +5921,9 @@ async function mountKonto() {
       </aside>
       <div class="pr-main">
         <div class="b-segc pr-tabs" role="tablist" aria-label="${EN ? 'Profile' : 'Profil'}">${PR_TABS.map(([k, sv, en]) => `<button type="button" role="tab" data-prtab="${k}" aria-selected="${k === tab}">${EN ? en : sv}</button>`).join('')}</div>
-        <section class="b-card pr-p" data-prp="plus" ${tab === 'plus' ? '' : 'hidden'}>
-          <div class="b-ch"><h2 class="b-lbl">Finanskollen Plus</h2>${isPlus() ? plusBadge() : ''}</div>
-          <p style="margin:0;font-weight:600">${esc(plusStatusTxt())}</p>
-          ${isPlus() ? `<p class="small muted" style="margin:0">${ACC.plus.plan === 'ar' ? (EN ? `Yearly, ${PLUS_PRIS.ar} kr including VAT.` : `Årsvis, ${PLUS_PRIS.ar} kr inklusive moms.`) : (EN ? `Monthly, ${PLUS_PRIS.manad} kr including VAT.` : `Månadsvis, ${PLUS_PRIS.manad} kr inklusive moms.`)} ${EN ? 'Change card, see receipts or cancel at Stripe.' : 'Byt kort, se kvitton eller säg upp hos Stripe.'}</p><div class="chips"><button class="btn" type="button" data-portal>${EN ? 'Manage subscription' : 'Hantera abonnemang'}</button></div>`
-            : `<p class="small muted" style="margin:0">${EN ? 'Plus summarises the news on all your stocks, tells you when something happens and sends a letter about your portfolio every evening.' : 'Plus sammanfattar nyheterna om alla dina aktier, säger till när något händer och skickar ett brev om din portfölj varje kväll.'}</p><div class="chips"><a class="btn plus-btn" href="/plus" data-link>${plusCtaTxt()}</a>${ACC.plus?.stripe_kund || ACC.plus?.status ? `<button class="btn ghost" type="button" data-portal>${EN ? 'Receipts and payments' : 'Kvitton och betalningar'}</button>` : ''}</div>`}
-        </section>
         <section class="b-card pr-p" data-prp="notiser" ${tab === 'notiser' ? '' : 'hidden'}>
           <h2 class="b-lbl">${EN ? 'What you get from us' : 'Det du får från oss'}</h2>
-          ${tg('data-prdagsbrev', pr.dagsbrev === true && isPlus(), (EN ? 'Today’s portfolio letter' : 'Dagens portföljbrev') + (isPlus() ? '' : ' ' + plusBadge()), EN ? 'An email after the Stockholm close: what your portfolio did and why' : 'Ett mejl när Stockholmsbörsen stängt: vad portföljen gjorde och varför')}
+          ${tg('data-prdagsbrev', pr.dagsbrev === true, EN ? 'Today’s portfolio letter' : 'Dagens portföljbrev', EN ? 'An email after the Stockholm close: what your portfolio did and why' : 'Ett mejl när Stockholmsbörsen stängt: vad portföljen gjorde och varför')}
           ${tg('data-prvakt', pr.vakt !== false, 'Riskvakten', EN ? 'Shown on the overview and in the daily letter' : 'Visas på Översikt och i dagens portföljbrev')}
           ${ACC.table ? tg('data-veckobrev', ACC.veckobrev, EN ? 'Weekly letter' : 'Veckobrev', EN ? 'Fridays at 18' : 'Fredagar kl 18') : ''}
           <p class="small muted" style="margin:0" data-vbmsg>${EN ? 'Emails go to' : 'Mejlen går till'} ${esc(ACC.user.email)}.</p>
@@ -6071,10 +5954,9 @@ async function mountKonto() {
     // Profilens val sparas direkt på kontot
     box.querySelectorAll('[data-prtab]').forEach((t) => t.addEventListener('click', () => { const k = t.dataset.prtab; box.querySelectorAll('[data-prtab]').forEach((x) => x.setAttribute('aria-selected', String(x === t))); box.querySelectorAll('[data-prp]').forEach((x) => { x.hidden = x.dataset.prp !== k; }); history.replaceState(null, '', `/konto?flik=${k}`); }));
     box.querySelectorAll('[data-prfarg]').forEach((c) => c.addEventListener('click', () => { setProfil({ farg: c.dataset.prfarg }); applyProfil(); box.querySelectorAll('[data-prfarg]').forEach((x) => x.setAttribute('aria-pressed', String(x === c))); const a = $('#pr-av'); if (a) a.style.background = c.dataset.prfarg; }));
-    box.querySelector('[data-prdagsbrev]').addEventListener('change', (e) => { if (e.target.checked && !isPlus()) { e.target.checked = false; navigate('/plus'); return; } setProfil({ dagsbrev: e.target.checked }); const m = box.querySelector('[data-vbmsg]'); if (m) m.textContent = e.target.checked ? (EN ? `Done. The first letter comes after the next Stockholm close, to ${ACC.user.email}.` : `Klart! Första brevet kommer när Stockholmsbörsen stängt nästa börsdag, till ${ACC.user.email}.`) : (EN ? 'The daily letter is off.' : 'Dagens portföljbrev är avstängt.'); });
+    box.querySelector('[data-prdagsbrev]').addEventListener('change', (e) => { setProfil({ dagsbrev: e.target.checked }); const m = box.querySelector('[data-vbmsg]'); if (m) m.textContent = e.target.checked ? (EN ? `Done. The first letter comes after the next Stockholm close, to ${ACC.user.email}.` : `Klart! Första brevet kommer när Stockholmsbörsen stängt nästa börsdag, till ${ACC.user.email}.`) : (EN ? 'The daily letter is off.' : 'Dagens portföljbrev är avstängt.'); });
     box.querySelector('[data-prvakt]').addEventListener('change', (e) => setProfil({ vakt: e.target.checked }));
     bindPrAccount(box);
-    box.querySelectorAll('[data-portal]').forEach((b) => b.addEventListener('click', () => openPortal(b)));
     box.querySelector('[data-knotify]')?.addEventListener('click', async (e) => { const r = await askNotify(); e.target.remove(); box.querySelector('[data-knst]').textContent = r === 'granted' ? 'Notiser är på i den här webbläsaren.' : 'Notiserna slogs inte på.'; });
     box.querySelector('[data-veckobrev]')?.addEventListener('change', async (e) => {
       const on = e.target.checked; const m = box.querySelector('[data-vbmsg]');
@@ -6272,7 +6154,7 @@ async function checkKoll() {
     const min = Number(k.insynMin ?? 50000); const since = isoDay(Date.now() - 7 * dayMs); const nyaSett = [];
     // Riskvakten: allt som sägs till om sparas också i en lista som visas på Översikt
     const logg = Array.isArray(k.logg) ? k.logg.slice() : []; const rapp = { ...(k.rapp || {}) };
-    const larm = (id, typ, sym, rub, txt, href) => { if (isPlus()) showNotice(rub, txt, href); if (!logg.some((x) => x.id === id)) logg.unshift({ id, typ, sym, rub, txt, href, ts: Date.now() }); };
+    const larm = (id, typ, sym, rub, txt, href) => { showNotice(rub, txt, href); if (!logg.some((x) => x.id === id)) logg.unshift({ id, typ, sym, rub, txt, href, ts: Date.now() }); };
     const go = (sym) => '/bolag/' + encodeURIComponent(sym);
     for (const f of fi) {
       for (const a of f.affarer) {
@@ -6607,7 +6489,6 @@ function route() {
   if (path === '/sok') return { active: 'sok', title: 'Bolag', html: viewSok(params), mount: () => mountSok(params) };
   if (path === '/varlden') return { active: 'varlden', title: EN ? 'World markets' : 'Världsmarknaden', html: viewVarlden(), mount: mountVarlden };
   if (path === '/nyheter') return { active: 'nyheter', title: 'Nyheter', html: viewNyheter(), mount: mountNyheter };
-  if (path === '/plus') return { active: 'plus', title: 'Plus', html: viewPlus(), mount: mountPlus };
   if (path === '/bevakning') return { active: 'bevakning', title: 'Bevakning', html: viewBevakning(), mount: mountBevakning };
   if (path === '/portfolj') return { active: 'portfolj', title: 'Min portfölj', html: viewPortfolj(), mount: mountPortfolj };
   // Din dag och Kalender finns nu som flikar i Min portfölj
@@ -6750,7 +6631,7 @@ function merSheet() {
       <div class="m-row m-lang">${svg('globe', 18)}<span>${EN ? 'Language' : 'Språk'}</span>${langSwitch()}</div>
       <div class="m-row m-lang m-theme">${svg('sun', 18)}<span>${EN ? 'Appearance' : 'Utseende'}</span>${themeSwitch(false)}</div>
       ${canInstall() ? `<button type="button" class="m-row" data-installapp>${svg('plus', 18)}<span>${EN ? 'Install the app' : 'Installera appen'}</span>${svg('chevR', 16)}</button>` : ''}</div>
-    <span class="m-grp">Finanskollen</span><div class="m-list">${row('/plus', EN ? 'Finanskollen Plus' : 'Finanskollen Plus', 'spark')}${row('/start', EN ? 'Start page: what Finanskollen is' : 'Startsidan: vad Finanskollen är', 'logo')}${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
+    <span class="m-grp">Finanskollen</span><div class="m-list">${row('/start', EN ? 'Start page: what Finanskollen is' : 'Startsidan: vad Finanskollen är', 'logo')}${row('/om', EN ? 'About us' : 'Om oss', 'info')}${row('/metod', EN ? 'How the risk check works' : 'Så räknas riskkollen', 'scale')}${row('/ordlista', EN ? 'Glossary' : 'Ordlista', 'list')}${row('/integritet', EN ? 'Privacy' : 'Integritet', 'info')}${isAdmin() ? row('/statistik', 'Statistik', 'chart') : ''}</div>
   </div>`;
   document.body.append(el); document.body.classList.add('m-open');
   const close = () => { el.remove(); document.body.classList.remove('m-open'); };
@@ -7215,8 +7096,7 @@ function drawVakt() {
   const nya = list.filter((x) => x.ts > seenTs).length; const b = $('#a2-vn'); if (b) { b.hidden = !nya; b.textContent = `${nya} ${EN ? 'new' : (nya === 1 ? 'ny' : 'nya')}`; }
   const ago = (t) => { const d = Math.floor((Date.now() - t) / dayMs); return d <= 0 ? `${EN ? 'today' : 'i dag'} ${clock(new Date(t).toISOString())}` : d === 1 ? (EN ? 'yesterday' : 'i går') : `${d} ${EN ? 'days ago' : 'dagar sedan'}`; };
   if (!mySyms().all.length) { el.innerHTML = `<p class="b-note">${EN ? 'Watch or buy a stock and Riskvakten starts keeping an eye on it.' : 'Bevaka eller lägg in en aktie, så börjar Riskvakten hålla koll på den.'}</p>`; return; }
-  const vrow = (x) => `<a class="vakt-r" href="${esc(x.href || '/oversikt')}" data-link><i class="vakt-d ${VAKT_C[x.typ] || ''}" aria-hidden="true"></i><span class="vakt-t"><b>${esc(x.rub)}</b><span class="small muted">${esc(x.txt)}</span></span><span class="small faint vakt-w">${x.ts > seenTs ? `<span class="pill vakt-ny">${EN ? 'New' : 'Ny'}</span>` : ''}${esc(ago(x.ts))}</span></a>`;
-  el.innerHTML = list.length ? (isPlus() || list.length < 2 ? `<div class="vakt">${list.map(vrow).join('')}</div>` : `<div class="vakt">${vrow(list[0])}</div>${plusLock(`<div class="vakt">${list.slice(1).map(vrow).join('')}</div>`, EN ? `Riskvakten found ${list.length} events in your stocks` : `Riskvakten hittade ${list.length} händelser i dina aktier`, EN ? 'See everything and get a notification next time.' : 'Se allt och få en notis nästa gång.')}`)
+  el.innerHTML = list.length ? `<div class="vakt">${list.map((x) => `<a class="vakt-r" href="${esc(x.href || '/oversikt')}" data-link><i class="vakt-d ${VAKT_C[x.typ] || ''}" aria-hidden="true"></i><span class="vakt-t"><b>${esc(x.rub)}</b><span class="small muted">${esc(x.txt)}</span></span><span class="small faint vakt-w">${x.ts > seenTs ? `<span class="pill vakt-ny">${EN ? 'New' : 'Ny'}</span>` : ''}${esc(ago(x.ts))}</span></a>`).join('')}</div>`
     : `<p class="b-note">${k.sett ? (EN ? 'Nothing has changed in your stocks in the last 14 days. Riskvakten checks the risk check, insider trades, short selling, reports and dividends.' : 'Inget har ändrats i dina aktier de senaste 14 dagarna. Riskvakten håller koll på riskkollen, insynsaffärer, blankning, rapporter och utdelningar.') : (EN ? 'Riskvakten is starting. The first time it saves how things are, then it tells you when something changes.' : 'Riskvakten startar nu. Första gången sparar den hur läget är, sedan säger den till när något ändras.')}</p>`;
   if (nya) setTimeout(() => { if ($('#a2-vakt')) writeLS(KKEY, { ...getKoll(), vaktSett: Date.now() }); }, 4000);
 }
@@ -7348,21 +7228,12 @@ function ovfStatus(id, q) {
 }
 const ovfPrice = (v, c) => (v == null ? '–' : c === 'SEK' ? `${kr(v)} ${cur('SEK')}` : c === 'USD' ? `${kr(v)} $` : `${kr(v)} ${esc(c || '')}`);
 
-// Provperioden: de tre sista dagarna syns en banderoll, så att ingen blir överraskad av en dragning
-function ovfTrial() {
-  const p = ACC.plus; if (!p || p.status !== 'trialing' || !p.prov_slut || p.avslutas) return '';
-  const d = Math.ceil((Date.parse(p.prov_slut) - Date.now()) / dayMs); if (d > 3 || d < 0) return '';
-  const pris = p.plan === 'ar' ? (EN ? `${PLUS_PRIS.ar} kr/year` : `${PLUS_PRIS.ar} kr/år`) : (EN ? `${PLUS_PRIS.manad} kr/month` : `${PLUS_PRIS.manad} kr/mån`);
-  const kvar = d <= 0 ? (EN ? 'Your trial ends today' : 'Din provperiod slutar i dag') : d === 1 ? (EN ? 'Your trial ends tomorrow' : 'Din provperiod slutar i morgon') : (EN ? `${d} days left of your trial` : `${d} dagar kvar av din provperiod`);
-  return `<div class="ovf-trial">${plusBadge()}<span><b>${kvar}</b> <span class="muted">${EN ? `Then Plus continues for ${pris}. You can cancel whenever you like.` : `Sedan fortsätter Plus för ${pris}. Du kan säga upp när du vill.`}</span></span><button class="btn ghost small" type="button" data-portal>${EN ? 'Manage' : 'Hantera'}</button></div>`;
-}
 function viewOversiktF() {
   return `
   ${topbar([['Översikt', '/oversikt']])}
   ${guestBar()}
   ${installBanner()}
   <div class="ovf">
-    ${ovfTrial()}
     <div class="b-card ovf-tick" aria-label="${EN ? 'The market' : 'Marknaden'}">
       <div class="ovf-sts"><span class="ovf-st" data-ovfst="sto"><i class="ovf-dot"></i><span>Stockholm</span></span><span class="ovf-st" data-ovfst="nyc"><i class="ovf-dot"></i><span>New York</span></span></div>
       <i class="ovf-sep" aria-hidden="true"></i>
@@ -7383,15 +7254,14 @@ function viewOversiktF() {
         <section class="b-card"><div class="b-ch"><h2 class="b-lbl up" id="ovf-uph">${EN ? 'Up the most today' : 'Upp mest i dag'}</h2><span class="small muted">${EN ? 'owned and watched' : 'äger och bevakar'}</span></div><div id="ovf-up">${loading()}</div></section>
         <section class="b-card"><div class="b-ch"><h2 class="b-lbl down" id="ovf-dnh">${EN ? 'Down the most today' : 'Ner mest i dag'}</h2><span class="small muted">${EN ? 'owned and watched' : 'äger och bevakar'}</span></div><div id="ovf-dn">${loading()}</div></section>
       </div>
-      ${ACC.user ? `<section class="b-card ovf-vakt"><div class="b-ch"><h2 class="b-lbl">Riskvakten${tip('Riskvakten')}<span class="pill a2-vn" id="a2-vn" hidden></span></h2><a class="b-more" href="/konto?flik=notiser" data-link>${EN ? 'Settings' : 'Ställ in'}</a></div><div id="a2-vakt">${loading()}</div></section>` : ''}
     </div>
   </div>
   ${footer()}`;
 }
 
 async function mountOversiktF() {
-  drawVakt(); checkKoll().catch(() => {});
-  $('.ovf-trial [data-portal]')?.addEventListener('click', (e) => openPortal(e.target));
+  // Riskvakten jämför och sparar i bakgrunden även om listan inte visas här
+  checkKoll().catch(() => {});
   const port = getPort(); const { all } = mySyms(); const owned = new Set(port.map((x) => x.sym));
   const mkSyms = OVF_MK.map((m) => m[0]);
   const [quotes, pd] = await Promise.all([getQuotes([...new Set([...mkSyms, ...all])]), pfData(port).catch(() => null)]);
