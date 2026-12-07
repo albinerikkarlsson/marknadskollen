@@ -408,9 +408,12 @@ function insynRows(list, withBolag) {
     </div>`).join('');
 }
 
+// När FI inte svarar oss kan läsaren ändå se affärerna direkt i FI:s register
+const fiLink = (namn) => `https://marknadssok.fi.se/Publiceringsklient/sv-SE/Search/Search?SearchFunctionType=Insyn&Utgivare=${encodeURIComponent(namn)}&button=search`;
+const fiDownHTML = (d) => `<p class="muted" style="margin:0">${FI_DOWN}${d?.fiNamn ? ` <a href="${esc(fiLink(d.fiNamn))}" target="_blank" rel="noopener noreferrer">Se bolagets insynsaffärer hos Finansinspektionen ↗</a>` : ''}</p>`;
 function insynHTML(d) {
   if (d?.intl) return insynIntlHTML(d);
-  if (!d || d.error) return `<p class="muted" style="margin:0">${FI_DOWN}</p>`;
+  if (!d || d.error) return fiDownHTML(d);
   if (d.saknas) return '<p class="muted" style="margin:0">Vi hittade inte bolaget i Finansinspektionens insynsregister.</p>';
   const list = d.affarer || [];
   if (!list.length) return '<p class="muted" style="margin:0">Inga anmälda insynsaffärer de senaste tolv månaderna.</p>';
@@ -2235,7 +2238,7 @@ async function mountBolag(sym) {
     kal: () => (C.kal ||= isEq ? api(`/api/kalender?s=${encodeURIComponent(sym)}`, 6 * 3600e3) : Promise.resolve({ error: 'ingen' })),
     // Svenska bolag: Finansinspektionen. Övriga: Yahoo Finance (för amerikanska bolag anmälningar till SEC)
     intl: () => (C.intl ||= !se && isEq ? apiRetry('/api/insyn-int?s=' + encodeURIComponent(sym), 60 * 60e3) : Promise.resolve(null)),
-    insyn: () => (C.insyn ||= se ? apiRetry('/api/insyn?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : get.intl().then((d) => (d ? { ...d, intl: true } : null))),
+    insyn: () => (C.insyn ||= se ? apiRetry('/api/insyn?namn=' + encodeURIComponent(s.namn), 60 * 60e3).then((d) => (!d || d.error ? { ...(d || { error: 'upstream' }), fiNamn: s.namn } : d)) : get.intl().then((d) => (d ? { ...d, intl: true } : null))),
     blank: () => (C.blank ||= se ? apiRetry('/api/blankning?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : get.intl().then((d) => (d ? { intl: true, error: d.error, kort: d.blankning || null, us: d.us, valuta: d.valuta } : null))),
     news: () => (C.news ||= api('/api/news?s=' + encodeURIComponent(sym), 5 * 60e3).then((n) => relevantNews(n, s.namn, sym))),
     today: () => (C.today ||= api(`/api/chart?s=${encodeURIComponent(sym)}&r=1d`, 5 * 60e3)),
@@ -2365,7 +2368,7 @@ function bOversikt(panel, ctx) {
   if (seq) Promise.all([get.insyn(), get.blank()]).then(([d, b]) => {
     const box = $('#ov-insyn'); if (!box) return;
     let h = '';
-    if (!d || d.error) h += `<p class="b-note">${d?.intl ? INT_DOWN : FI_DOWN}</p>`;
+    if (!d || d.error) h += d?.intl ? `<p class="b-note">${INT_DOWN}</p>` : fiDownHTML(d).replace('class="muted" style="margin:0"', 'class="b-note"');
     else if (d.saknas || (d.intl && !d.affarer?.length && !d.us)) h += `<p class="b-note">${d.intl ? intlMiss(s.sym) : 'Bolaget finns inte i Finansinspektionens insynsregister.'}</p>`;
     else if (!d.affarer?.length) h += '<p class="b-note">Inga anmälda insynsaffärer de senaste tolv månaderna.</p>';
     else h += `<div class="b-trades">${d.affarer.slice(0, 4).map((a) => `<div><span class="num faint">${esc(dag(a.datum))}</span><span class="b-ell">${esc(a.person)}<span class="faint"> · ${esc(a.roll || '')}</span></span>${tradePill(a.typ)}<span class="num">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : '–'}</span></div>`).join('')}</div>
