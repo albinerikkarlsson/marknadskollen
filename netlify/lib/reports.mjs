@@ -43,7 +43,8 @@ export function buildReports(json) {
   const ttm = { datum: kvartal.length ? kvartal[kvartal.length - 1].datum : (tDates[tDates.length - 1] || null) };
   for (const k of Object.keys(FIELDS)) {
     if (BALANCE.has(k)) { ttm[k] = kvartal.length ? kvartal[kvartal.length - 1][k] : null; continue; }
-    if (k === 'aktier') { ttm[k] = kvartal.length ? kvartal[kvartal.length - 1][k] : null; continue; }
+    // Antal aktier: senaste kvartalet, eller kvartalet innan om det senaste saknas i källan
+    if (k === 'aktier') { ttm[k] = [...kvartal].reverse().slice(0, 2).find((q) => q[k] != null)?.[k] ?? null; continue; }
     const sum = consecutive && last4.every((q) => q[k] != null) ? last4.reduce((a, q) => a + q[k], 0) : null;
     // Yahoos tolvmånaderssiffra gäller bara om den hör till samma kvartal som vårt senaste
     const y = tLast[k] != null && tDates[tDates.length - 1] === ttm.datum ? tLast[k] : null;
