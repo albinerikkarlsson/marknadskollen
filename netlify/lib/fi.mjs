@@ -1,6 +1,7 @@
 // Finansinspektionens öppna register: insynshandel och blankning.
 // Ren tolkning av filerna ligger här så att den går att testa lokalt.
 import { inflateRawSync } from 'node:zlib';
+import { Buffer } from 'node:buffer';
 import { ApiError } from './finnhub.mjs';
 
 const UA = 'Finanskollen/1.0 (https://finanskollen.live)';

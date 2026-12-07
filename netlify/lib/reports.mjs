@@ -49,6 +49,8 @@ export function buildReports(json) {
     const y = tLast[k] != null && tDates[tDates.length - 1] === ttm.datum ? tLast[k] : null;
     ttm[k] = y ?? sum;
   }
+  // Vinst per aktie saknas ibland i källan. Då räknas den som nettoresultat delat med antal aktier (utspätt snitt).
+  for (const r of [...ar, ...kvartal, ttm]) if (r.eps == null && r.netto != null && r.aktier > 0) r.eps = Math.round((r.netto / r.aktier) * 100) / 100;
   const harTtm = Object.keys(FIELDS).some((k) => !BALANCE.has(k) && k !== 'aktier' && ttm[k] != null);
   return { valuta, ar, kvartal, ttm: harTtm ? ttm : null };
 }

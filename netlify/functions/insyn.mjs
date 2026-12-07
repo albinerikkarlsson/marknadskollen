@@ -33,7 +33,7 @@ const trade = (a) => ({ datum: a.datum, bolag: a.bolag, person: a.person, roll: 
 const isTrade = (a) => a.typ === 'Köp' || a.typ === 'Sälj';
 
 async function overview() {
-  const rows = (await exportRows('', 7)).filter(isTrade);
+  const rows = (await exportRows('', 7, globalThis.Deno ? 25000 : 9500)).filter(isTrade);
   const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde);
   return {
     kalla: 'Finansinspektionen',
@@ -50,20 +50,20 @@ async function lookupName(namn) {
   const want = normName(namn);
   if (!want) throw new ApiError(400, 'namn saknas');
   const term = want.split(' ').sort((a, z) => z.length - a.length)[0];
-  const buf = await fiFetch(`${BASE}/AutoComplete/H%C3%A4mtaAutoCompleteListaFull?sokfunktion=Insyn&falt=Utgivare&sokterm=${encodeURIComponent(term)}`, 4000);
+  const buf = await fiFetch(`${BASE}/AutoComplete/H%C3%A4mtaAutoCompleteListaFull?sokfunktion=Insyn&falt=Utgivare&sokterm=${encodeURIComponent(term)}`, globalThis.Deno ? 12000 : 4000);
   const names = parseList(buf.toString('utf8'));
   return names.find((n) => sameName(n, namn)) || names.find((n) => nameMatch(n, namn)) || null;
 }
 
 async function forCompany(namn, origin) {
-  // Netlify stoppar funktionen efter 10 sekunder, så hela hämtningen håller sig inom 9,3 sekunder.
-  const start = Date.now();
+  // Som vanlig funktion stoppar Netlify efter 10 sekunder. Som edge-funktion (nära användaren i Europa) får den ta längre tid.
+  const start = Date.now(); const budget = globalThis.Deno ? 25000 : 9300;
   // Namnet hämtas via vår egen cachade uppslagning, så FI:s sökhjälp bara behöver frågas en gång per bolag
-  const r = await fetch(`${origin}/api/insyn?uppslag=${encodeURIComponent(namn)}`, { signal: AbortSignal.timeout(4500) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const r = await fetch(`${origin}/api/insyn?uppslag=${encodeURIComponent(namn)}`, { signal: AbortSignal.timeout(globalThis.Deno ? 13000 : 4500) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
   const exact = r && 'namn' in r ? r.namn : await lookupName(namn);
   if (!exact) return { saknas: true, kalla: 'Finansinspektionen', hamtad: new Date().toISOString() };
 
-  const rows = (await exportRows(exact, 365, Math.max(2500, 9300 - (Date.now() - start)))).filter((a) => sameName(a.bolag, exact) || nameMatch(a.bolag, exact));
+  const rows = (await exportRows(exact, 365, Math.max(2500, budget - (Date.now() - start)))).filter((a) => sameName(a.bolag, exact) || nameMatch(a.bolag, exact));
   const trades = rows.filter(isTrade);
   const curs = {}; for (const a of trades) if (a.valuta) curs[a.valuta] = (curs[a.valuta] || 0) + 1;
   const valuta = Object.entries(curs).sort((a, z) => z[1] - a[1])[0]?.[0] || 'SEK';

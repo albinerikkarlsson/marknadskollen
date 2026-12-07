@@ -160,6 +160,20 @@ async function apiRetry(path, ttlMs) {
   await new Promise((ok) => setTimeout(ok, 1500));
   return api(path, ttlMs);
 }
+// Datakällan taggar ibland nyheter med ett bolag som bara nämns i förbigående eller inte alls.
+// Vi visar bara nyheter där bolagets namn eller ticker står i rubriken eller ingressen.
+const NAME_NOISE = /\b(inc|corp|corporation|company|co|ltd|limited|plc|ab|publ|asa|oyj|abp|a\/s|as|se|sa|nv|ag|holdings?|group|class|ser|series|the)\b\.?/gi;
+function relevantNews(n, namn, sym) {
+  if (!n || n.error || !Array.isArray(n.items)) return n;
+  const words = String(namn || '').replace(/\([^)]*\)/g, ' ').replace(NAME_NOISE, ' ').split(/[\s,.&-]+/).filter((w) => w.length >= 3);
+  const tick = String(sym || '').replace(/\.[A-Z]{1,3}$/, '').split('-')[0];
+  const amp = String(namn || '').match(/\b(\w)\s*&\s*(\w)\b/);
+  const keys = [words[0], amp ? `${amp[1]}&${amp[2]}` : null].filter(Boolean).map((w) => w.toLowerCase());
+  const tickRe = tick.length >= 2 ? new RegExp(`(^|[^A-Za-z])${tick.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z]|$)`) : null;
+  if (!keys.length && !tickRe) return n;
+  const hit = (x) => { const t = `${x.rubrik || ''} ${x.text || ''}`; const lo = t.toLowerCase(); return keys.some((k) => lo.includes(k)) || (tickRe && tickRe.test(t)); };
+  return { ...n, items: n.items.filter(hit) };
+}
 const liveTag = (iso) => `<span class="pill outline" title="Hämtat live från datakällan">● Live · ${esc(clock(iso))}</span>`;
 const ERR = {
   no_key: 'API-nyckeln saknas i Netlify.',
@@ -432,7 +446,7 @@ function blankIntlHTML(d) {
       ${k.dagar != null ? `<div class="b-kv"><span>Dagar att täcka${tip('Dagar att täcka')}</span><b class="num">${esc(nf(k.dagar, 1))}</b></div>` : ''}
       ${k.datum ? `<div class="b-kv"><span>Uppgiften gäller</span><b class="num">${esc(bDate(k.datum))}</b></div>` : ''}
     </div>
-    <p class="small faint" style="margin:0">Blankning betyder att någon har lånat och sålt aktier för att tjäna på att kursen faller. I USA rapporteras den totala blankningen två gånger i månaden, men inte vem som blankar. ${esc(intlSrc(d))}</p>`;
+    <p class="small faint" style="margin:0">Blankning betyder att någon har lånat och sålt aktier för att tjäna på att kursen faller. I USA rapporteras den totala blankningen två gånger i månaden, men inte vem som blankar. Källa: ${d.us ? 'börsernas blankningsrapporter via ' : ''}Yahoo Finance.</p>`;
 }
 
 function blankHTML(d) {
@@ -2155,12 +2169,13 @@ async function bHeadDay(ctx) {
   const pts = (d?.punkter || []).map((p) => p[1]).filter((v) => v != null);
   const prev = d?.prevClose ?? null; const now = d?.kurs ?? s.kurs;
   const set = (id, v) => { const el = $('#' + id); if (el) el.innerHTML = v == null ? bMiss(null) : esc(kr(v)); };
-  // Öppning, högsta och lägsta räknas från dagens kurser var femte minut, bara om det är dagens handel
+  // Öppning, högsta och lägsta räknas från den senaste handelsdagens kurser var femte minut. När börsen är stängd gäller de den senaste dagen.
   const today = d?.kursTid && dayKey(new Date(d.kursTid)) === dayKey(new Date());
-  set('b2-open', today && pts.length ? pts[0] : null); set('b2-hi', today && pts.length ? Math.max(...pts, now ?? -Infinity) : null); set('b2-lo', today && pts.length ? Math.min(...pts, now ?? Infinity) : null); set('b2-prev', prev);
+  const dayLbl = today || !d?.kursTid ? (EN ? 'today' : 'i dag') : (EN ? `on ${dag(isoDay(new Date(d.kursTid)))}` : `den ${dag(isoDay(new Date(d.kursTid)))}`);
+  set('b2-open', pts.length ? pts[0] : null); set('b2-hi', pts.length ? Math.max(...pts, now ?? -Infinity) : null); set('b2-lo', pts.length ? Math.min(...pts, now ?? Infinity) : null); set('b2-prev', prev);
   if (prev && now != null) {
     const d1 = (now / prev - 1) * 100; s.d1 = d1; s.kurs = now;
-    const c = $('#b2-chg'); if (c) { c.className = 'b2-chg num ' + tone(d1); c.textContent = `${pct(d1)} (${now - prev >= 0 ? '+' : '−'}${kr(Math.abs(now - prev))}) ${EN ? 'today' : 'i dag'}`; }
+    const c = $('#b2-chg'); if (c) { c.className = 'b2-chg num ' + tone(d1); c.textContent = `${pct(d1)} (${now - prev >= 0 ? '+' : '−'}${kr(Math.abs(now - prev))}) ${dayLbl}`; }
     const px = $('#b2-px'); if (px) px.firstChild.textContent = kr(now);
     const sp = $('#b2s-px'); if (sp) sp.textContent = kr(now);
     const sc = $('#b2s-chg'); if (sc) { sc.textContent = pct(d1); sc.className = 'num small ' + tone(d1); }
@@ -2222,7 +2237,7 @@ async function mountBolag(sym) {
     intl: () => (C.intl ||= !se && isEq ? apiRetry('/api/insyn-int?s=' + encodeURIComponent(sym), 60 * 60e3) : Promise.resolve(null)),
     insyn: () => (C.insyn ||= se ? apiRetry('/api/insyn?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : get.intl().then((d) => (d ? { ...d, intl: true } : null))),
     blank: () => (C.blank ||= se ? apiRetry('/api/blankning?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : get.intl().then((d) => (d ? { intl: true, error: d.error, kort: d.blankning || null, us: d.us, valuta: d.valuta } : null))),
-    news: () => (C.news ||= api('/api/news?s=' + encodeURIComponent(sym), 5 * 60e3)),
+    news: () => (C.news ||= api('/api/news?s=' + encodeURIComponent(sym), 5 * 60e3).then((n) => relevantNews(n, s.namn, sym))),
     today: () => (C.today ||= api(`/api/chart?s=${encodeURIComponent(sym)}&r=1d`, 5 * 60e3)),
     stats: async () => (C.stats ||= (async () => { const [p, i] = await Promise.all([get.px(), get.idx()]); return bStats(p?.punkter, i?.punkter); })())
   };
