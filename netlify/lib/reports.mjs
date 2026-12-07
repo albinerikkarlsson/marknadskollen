@@ -5,10 +5,12 @@ export const FIELDS = {
   eps: 'DilutedEPS', ebitda: 'EBITDA', ranta: 'InterestExpense',
   tillg: 'TotalAssets', ek: 'StockholdersEquity', skuld: 'TotalDebt', kassa: 'CashAndCashEquivalents',
   omsTillg: 'CurrentAssets', kortSkuld: 'CurrentLiabilities',
-  kassaflode: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', utd: 'CashDividendsPaid', aktier: 'DilutedAverageShares'
+  kassaflode: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', utd: 'CashDividendsPaid', aktier: 'DilutedAverageShares',
+  // Reserver när källan saknar utspädd vinst per aktie eller antal aktier
+  epsB: 'BasicEPS', aktierB: 'BasicAverageShares', aktierN: 'OrdinarySharesNumber'
 };
 // Poster som är saldon (balansräkning). Övriga är flöden och kan summeras över fyra kvartal.
-export const BALANCE = new Set(['tillg', 'ek', 'skuld', 'kassa', 'omsTillg', 'kortSkuld']);
+export const BALANCE = new Set(['tillg', 'ek', 'skuld', 'kassa', 'omsTillg', 'kortSkuld', 'aktierN']);
 
 export function typesParam() {
   const t = Object.values(FIELDS);
@@ -43,11 +45,19 @@ export function buildReports(json) {
   const ttm = { datum: kvartal.length ? kvartal[kvartal.length - 1].datum : (tDates[tDates.length - 1] || null) };
   for (const k of Object.keys(FIELDS)) {
     if (BALANCE.has(k)) { ttm[k] = kvartal.length ? kvartal[kvartal.length - 1][k] : null; continue; }
-    if (k === 'aktier') { ttm[k] = kvartal.length ? kvartal[kvartal.length - 1][k] : null; continue; }
+    // Antal aktier: senaste kvartalet, eller kvartalet innan om det senaste saknas i källan
+    if (k === 'aktier' || k === 'aktierB') { ttm[k] = [...kvartal].reverse().slice(0, 2).find((q) => q[k] != null)?.[k] ?? null; continue; }
     const sum = consecutive && last4.every((q) => q[k] != null) ? last4.reduce((a, q) => a + q[k], 0) : null;
     // Yahoos tolvmånaderssiffra gäller bara om den hör till samma kvartal som vårt senaste
     const y = tLast[k] != null && tDates[tDates.length - 1] === ttm.datum ? tLast[k] : null;
     ttm[k] = y ?? sum;
+  }
+  // Vinst per aktie saknas ibland i källan. Då räknas den som nettoresultat delat med antal aktier (utspätt snitt).
+  for (const r of [...ar, ...kvartal, ttm]) {
+    if (r.eps == null && r.epsB != null) r.eps = r.epsB;
+    const n = r.aktier ?? r.aktierB ?? r.aktierN;
+    if (r.eps == null && r.netto != null && n > 0) r.eps = Math.round((r.netto / n) * 100) / 100;
+    delete r.epsB; delete r.aktierB; delete r.aktierN;
   }
   const harTtm = Object.keys(FIELDS).some((k) => !BALANCE.has(k) && k !== 'aktier' && ttm[k] != null);
   return { valuta, ar, kvartal, ttm: harTtm ? ttm : null };

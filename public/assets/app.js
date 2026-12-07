@@ -153,6 +153,27 @@ async function api(path, ttlMs = 60e3) {
   if (!v || v.error) memo.delete(path); // misslyckade svar sparas inte
   return v;
 }
+// Finansinspektionens register svarar ibland långsamt första gången. Då provas samma fråga en gång till.
+async function apiRetry(path, ttlMs) {
+  const v = await api(path, ttlMs);
+  if (!v || !v.error || v.error === 'no_data') return v;
+  await new Promise((ok) => setTimeout(ok, 1500));
+  return api(path, ttlMs);
+}
+// Datakällan taggar ibland nyheter med ett bolag som bara nämns i förbigående eller inte alls.
+// Vi visar bara nyheter där bolagets namn eller ticker står i rubriken eller ingressen.
+const NAME_NOISE = /\b(inc|corp|corporation|company|co|ltd|limited|plc|ab|publ|asa|oyj|abp|a\/s|as|se|sa|nv|ag|holdings?|group|class|ser|series|the)\b\.?/gi;
+function relevantNews(n, namn, sym) {
+  if (!n || n.error || !Array.isArray(n.items)) return n;
+  const words = String(namn || '').replace(/\([^)]*\)/g, ' ').replace(NAME_NOISE, ' ').split(/[\s,.&-]+/).filter((w) => w.length >= 3);
+  const tick = String(sym || '').replace(/\.[A-Z]{1,3}$/, '').split('-')[0];
+  const amp = String(namn || '').match(/\b(\w)\s*&\s*(\w)\b/);
+  const keys = [words[0], amp ? `${amp[1]}&${amp[2]}` : null].filter(Boolean).map((w) => w.toLowerCase());
+  const tickRe = tick.length >= 2 ? new RegExp(`(^|[^A-Za-z])${tick.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z]|$)`) : null;
+  if (!keys.length && !tickRe) return n;
+  const hit = (x) => { const t = `${x.rubrik || ''} ${x.text || ''}`; const lo = t.toLowerCase(); return keys.some((k) => lo.includes(k)) || (tickRe && tickRe.test(t)); };
+  return { ...n, items: n.items.filter(hit) };
+}
 const liveTag = (iso) => `<span class="pill outline" title="Hämtat live från datakällan">● Live · ${esc(clock(iso))}</span>`;
 const ERR = {
   no_key: 'API-nyckeln saknas i Netlify.',
@@ -368,6 +389,11 @@ function frontNewsHTML(data, region) {
 
 /* ================= Finansinspektionen: insynshandel och blankning ================= */
 const FI_DOWN = 'Finansinspektionens register svarar inte just nu. Prova igen om en stund.';
+const INT_DOWN = 'Datakällan för insynshandel svarar inte just nu. Prova igen om en stund.';
+const INT_LAND = { OL: 'Norge', CO: 'Danmark', HE: 'Finland', DE: 'Tyskland', F: 'Tyskland', L: 'Storbritannien', PA: 'Frankrike', AS: 'Nederländerna', MI: 'Italien', MC: 'Spanien', SW: 'Schweiz', TO: 'Kanada', HK: 'Hongkong', T: 'Japan' };
+// Utanför Sverige och USA finns sällan en öppen källa för insynshandel som vi kan hämta. Då säger vi det rakt ut.
+const intlMiss = (sym) => { const land = INT_LAND[String(sym).split('.')[1]]; return `Vi har ingen öppen källa för insynshandel i ${land ? `bolag noterade i ${land}` : 'bolag på den här börsen'} ännu. Bolagets egna pressmeddelanden och börsens register visar ledningens affärer.`; };
+const intlSrc = (d) => d.us ? 'Källa: anmälningar till den amerikanska finansinspektionen SEC (Form 4) och börsernas blankningsrapporter, via Yahoo Finance.' : 'Källa: Yahoo Finance.';
 const tradePill = (t) => `<span class="pill ${t === 'Köp' ? 'up' : t === 'Sälj' ? 'down' : ''}">${esc(t)}</span>`;
 
 function insynRows(list, withBolag) {
@@ -382,8 +408,12 @@ function insynRows(list, withBolag) {
     </div>`).join('');
 }
 
+// När FI inte svarar oss kan läsaren ändå se affärerna direkt i FI:s register
+const fiLink = (namn) => `https://marknadssok.fi.se/Publiceringsklient/sv-SE/Search/Search?SearchFunctionType=Insyn&Utgivare=${encodeURIComponent(namn)}&button=search`;
+const fiDownHTML = (d) => `<p class="muted" style="margin:0">${FI_DOWN}${d?.fiNamn ? ` <a href="${esc(fiLink(d.fiNamn))}" target="_blank" rel="noopener noreferrer">Se bolagets insynsaffärer hos Finansinspektionen ↗</a>` : ''}</p>`;
 function insynHTML(d) {
-  if (!d || d.error) return `<p class="muted" style="margin:0">${FI_DOWN}</p>`;
+  if (d?.intl) return insynIntlHTML(d);
+  if (!d || d.error) return fiDownHTML(d);
   if (d.saknas) return '<p class="muted" style="margin:0">Vi hittade inte bolaget i Finansinspektionens insynsregister.</p>';
   const list = d.affarer || [];
   if (!list.length) return '<p class="muted" style="margin:0">Inga anmälda insynsaffärer de senaste tolv månaderna.</p>';
@@ -395,7 +425,35 @@ function insynHTML(d) {
     <p class="small faint" style="margin:0">Källa: Finansinspektionens insynsregister${safeUrl(d.lank) ? `. <a href="${esc(safeUrl(d.lank))}" target="_blank" rel="noopener noreferrer">Se alla affärer hos FI</a>` : ''}. Värdet är antal gånger pris. Köp och sälj av insynspersoner kan ha många skäl och är inget råd.</p>`;
 }
 
+function insynIntlHTML(d) {
+  if (d.error) return `<p class="muted" style="margin:0">${INT_DOWN}</p>`;
+  const list = d.affarer || [];
+  if (!list.length) return `<p class="muted" style="margin:0">${d.us ? 'Inga anmälda insynsaffärer de senaste tolv månaderna.' : intlMiss(d.sym)}</p>`;
+  return `<div class="statbar" style="padding:0">
+      <div class="stat"><span class="small muted">Köp, 12 mån</span><span class="num">${d.kop.antal} st · ${esc(mny(d.kop.varde, d.valuta))}</span></div>
+      <div class="stat"><span class="small muted">Sälj, 12 mån</span><span class="num">${d.salj.antal} st · ${esc(mny(d.salj.varde, d.valuta))}</span></div>
+    </div>
+    <div>${insynRows(list.slice(0, 8), false)}</div>
+    <p class="small faint" style="margin:0">${intlSrc(d)}${safeUrl(d.lank) ? ` <a href="${esc(safeUrl(d.lank))}" target="_blank" rel="noopener noreferrer">Se alla affärer</a>.` : ''} Övrigt är till exempel aktier som delats ut som lön, gåvor och lösta optioner. Köp och sälj av insynspersoner kan ha många skäl och är inget råd.</p>`;
+}
+
+function blankIntlHTML(d) {
+  if (d.error) return `<p class="muted" style="margin:0">${INT_DOWN}</p>`;
+  const k = d.kort;
+  if (!k || (k.andel == null && k.aktier == null)) return `<p class="muted" style="margin:0">${d.us ? 'Datakällan har inga siffror om blankning för bolaget just nu.' : 'Det finns ingen öppen källa för blankning i det här landet som vi kan visa ännu.'}</p>`;
+  const ch = k.aktier != null && k.forraManaden ? (k.aktier / k.forraManaden - 1) * 100 : null;
+  return `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="num" style="font-size:34px;letter-spacing:-0.02em">${k.andel != null ? esc(pc(k.andel)) : '–'}</span><span class="muted">av de fritt handlade aktierna är blankade</span></div>
+    <div>
+      ${k.aktier != null ? `<div class="b-kv"><span>Blankade aktier</span><b class="num">${esc(nf(k.aktier, 0))} st</b></div>` : ''}
+      ${ch != null ? `<div class="b-kv"><span>Mot förra rapporten</span><b class="num ${ch > 0 ? 'down' : ch < 0 ? 'up' : ''}">${ch > 0 ? '+' : ''}${esc(nf(ch, 1))} %</b></div>` : ''}
+      ${k.dagar != null ? `<div class="b-kv"><span>Dagar att täcka${tip('Dagar att täcka')}</span><b class="num">${esc(nf(k.dagar, 1))}</b></div>` : ''}
+      ${k.datum ? `<div class="b-kv"><span>Uppgiften gäller</span><b class="num">${esc(bDate(k.datum))}</b></div>` : ''}
+    </div>
+    <p class="small faint" style="margin:0">Blankning betyder att någon har lånat och sålt aktier för att tjäna på att kursen faller. I USA rapporteras den totala blankningen två gånger i månaden, men inte vem som blankar. Källa: ${d.us ? 'börsernas blankningsrapporter via ' : ''}Yahoo Finance.</p>`;
+}
+
 function blankHTML(d) {
+  if (d?.intl) return blankIntlHTML(d);
   if (!d || d.error) return `<p class="muted" style="margin:0">${FI_DOWN}</p>`;
   const b = d.bolag;
   if (!b) return '<p class="muted" style="margin:0">Ingen investerare har en anmäld blankning på 0,5 % eller mer i bolaget just nu.</p>';
@@ -2114,12 +2172,13 @@ async function bHeadDay(ctx) {
   const pts = (d?.punkter || []).map((p) => p[1]).filter((v) => v != null);
   const prev = d?.prevClose ?? null; const now = d?.kurs ?? s.kurs;
   const set = (id, v) => { const el = $('#' + id); if (el) el.innerHTML = v == null ? bMiss(null) : esc(kr(v)); };
-  // Öppning, högsta och lägsta räknas från dagens kurser var femte minut, bara om det är dagens handel
+  // Öppning, högsta och lägsta räknas från den senaste handelsdagens kurser var femte minut. När börsen är stängd gäller de den senaste dagen.
   const today = d?.kursTid && dayKey(new Date(d.kursTid)) === dayKey(new Date());
-  set('b2-open', today && pts.length ? pts[0] : null); set('b2-hi', today && pts.length ? Math.max(...pts, now ?? -Infinity) : null); set('b2-lo', today && pts.length ? Math.min(...pts, now ?? Infinity) : null); set('b2-prev', prev);
+  const dayLbl = today || !d?.kursTid ? (EN ? 'today' : 'i dag') : (EN ? `on ${dag(isoDay(new Date(d.kursTid)))}` : `den ${dag(isoDay(new Date(d.kursTid)))}`);
+  set('b2-open', pts.length ? pts[0] : null); set('b2-hi', pts.length ? Math.max(...pts, now ?? -Infinity) : null); set('b2-lo', pts.length ? Math.min(...pts, now ?? Infinity) : null); set('b2-prev', prev);
   if (prev && now != null) {
     const d1 = (now / prev - 1) * 100; s.d1 = d1; s.kurs = now;
-    const c = $('#b2-chg'); if (c) { c.className = 'b2-chg num ' + tone(d1); c.textContent = `${pct(d1)} (${now - prev >= 0 ? '+' : '−'}${kr(Math.abs(now - prev))}) ${EN ? 'today' : 'i dag'}`; }
+    const c = $('#b2-chg'); if (c) { c.className = 'b2-chg num ' + tone(d1); c.textContent = `${pct(d1)} (${now - prev >= 0 ? '+' : '−'}${kr(Math.abs(now - prev))}) ${dayLbl}`; }
     const px = $('#b2-px'); if (px) px.firstChild.textContent = kr(now);
     const sp = $('#b2s-px'); if (sp) sp.textContent = kr(now);
     const sc = $('#b2s-chg'); if (sc) { sc.textContent = pct(d1); sc.className = 'num small ' + tone(d1); }
@@ -2161,7 +2220,7 @@ async function mountBolag(sym) {
 
   const se = isSwedish(s.sym);
   const isEq = !s.typ || s.typ === 'Aktie';
-  const tabs = B_TABS.filter(([k]) => (k !== 'insyn' || (se && isEq)) && (isEq || !['rapporter', 'kalender'].includes(k))).map(([k, t]) => [k, k === 'om' && !isEq ? omLbl(s) : t]);
+  const tabs = B_TABS.filter(([k]) => (k !== 'insyn' || isEq) && (isEq || !['rapporter', 'kalender'].includes(k))).map(([k, t]) => [k, k === 'om' && !isEq ? omLbl(s) : t]);
   const params = new URLSearchParams(location.search);
   let active = tabs.some((t) => t[0] === params.get('flik')) ? params.get('flik') : 'oversikt';
   el.innerHTML = bHead(s, tabs, active);
@@ -2177,9 +2236,11 @@ async function mountBolag(sym) {
     idx: () => (C.idx ||= api(`/api/chart?s=${encodeURIComponent(idxSym)}&r=5yd`, 30 * 60e3).then(bOnePerDay)),
     rep: () => (C.rep ||= isEq ? api(`/api/rapporter?s=${encodeURIComponent(sym)}`, 6 * 3600e3) : Promise.resolve({ error: 'ingen' })),
     kal: () => (C.kal ||= isEq ? api(`/api/kalender?s=${encodeURIComponent(sym)}`, 6 * 3600e3) : Promise.resolve({ error: 'ingen' })),
-    insyn: () => (C.insyn ||= se ? api('/api/insyn?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : Promise.resolve(null)),
-    blank: () => (C.blank ||= se ? api('/api/blankning?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : Promise.resolve(null)),
-    news: () => (C.news ||= api('/api/news?s=' + encodeURIComponent(sym), 5 * 60e3)),
+    // Svenska bolag: Finansinspektionen. Övriga: Yahoo Finance (för amerikanska bolag anmälningar till SEC)
+    intl: () => (C.intl ||= !se && isEq ? apiRetry('/api/insyn-int?s=' + encodeURIComponent(sym), 60 * 60e3) : Promise.resolve(null)),
+    insyn: () => (C.insyn ||= se ? apiRetry('/api/insyn?namn=' + encodeURIComponent(s.namn), 60 * 60e3).then((d) => (!d || d.error ? { ...(d || { error: 'upstream' }), fiNamn: s.namn } : d)) : get.intl().then((d) => (d ? { ...d, intl: true } : null))),
+    blank: () => (C.blank ||= se ? apiRetry('/api/blankning?namn=' + encodeURIComponent(s.namn), 60 * 60e3) : get.intl().then((d) => (d ? { intl: true, error: d.error, kort: d.blankning || null, us: d.us, valuta: d.valuta } : null))),
+    news: () => (C.news ||= api('/api/news?s=' + encodeURIComponent(sym), 5 * 60e3).then((n) => relevantNews(n, s.namn, sym))),
     today: () => (C.today ||= api(`/api/chart?s=${encodeURIComponent(sym)}&r=1d`, 5 * 60e3)),
     stats: async () => (C.stats ||= (async () => { const [p, i] = await Promise.all([get.px(), get.idx()]); return bStats(p?.punkter, i?.punkter); })())
   };
@@ -2242,7 +2303,7 @@ const bLink = (k, t) => `<button type="button" class="b-more" data-bgo="${k}">${
 
 /* ---------- Översikt ---------- */
 function bOversikt(panel, ctx) {
-  const { s, se, st, get, isEq } = ctx; const seq = se && isEq;
+  const { s, se, st, get, isEq } = ctx; const seq = isEq;
   const pf = (k) => s.perf?.find((x) => x[0] === k)?.[1] ?? null;
   panel.innerHTML = `<div class="b-grid">
     ${bCard('c7', `<div class="b-ch"><div class="b-chl">${bLabel(isEq ? 'Aktiekurs' : (EN ? 'Price' : 'Kurs'))}<span class="small num" id="ov-chg"></span></div>${bChartControls(st)}</div><div id="ov-chart">${loading('Hämtar kurser …')}</div><div class="b-foot"><span class="small muted ov-5y" id="ov-5y"></span>${bLink('kurs', 'Större diagram och egna datum')}</div>`)}
@@ -2291,6 +2352,9 @@ function bOversikt(panel, ctx) {
   });
   if (seq) get.blank().then((d) => {
     const v = $('#q-3'); if (!v) return;
+    if (d?.intl) { if (d.kort?.andel != null) { v.textContent = pc(d.kort.andel); $('#q-3-s').textContent = EN ? 'of the free float is shorted →' : 'av de fria aktierna är blankade →'; return; }
+      const lb = v.parentElement?.querySelector('.b-lbl'); if (lb) lb.textContent = EN ? 'Fall from the top' : 'Fall från toppen';
+      get.stats().then((x) => { if (x.nowDd == null) { v.textContent = '–'; $('#q-3-s').textContent = 'Saknas'; return; } v.textContent = bSign(x.nowDd); v.className = 'num ' + (x.nowDd < -0.05 ? 'down' : ''); $('#q-3-s').textContent = 'under högsta kursen på 5 år →'; }); return; }
     if (!d || d.error) { v.textContent = '–'; $('#q-3-s').textContent = 'FI svarar inte just nu'; return; }
     if (!d.bolag) { v.textContent = '0 %'; $('#q-3-s').textContent = 'Ingen anmäld position'; return; }
     v.textContent = pc(d.bolag.summa); $('#q-3-s').textContent = `${d.bolag.positioner.length} ${EN ? 'investors' : 'investerare'} →`;
@@ -2304,13 +2368,14 @@ function bOversikt(panel, ctx) {
   if (seq) Promise.all([get.insyn(), get.blank()]).then(([d, b]) => {
     const box = $('#ov-insyn'); if (!box) return;
     let h = '';
-    if (!d || d.error) h += `<p class="b-note">${FI_DOWN}</p>`;
-    else if (d.saknas) h += '<p class="b-note">Bolaget finns inte i Finansinspektionens insynsregister.</p>';
+    if (!d || d.error) h += d?.intl ? `<p class="b-note">${INT_DOWN}</p>` : fiDownHTML(d).replace('class="muted" style="margin:0"', 'class="b-note"');
+    else if (d.saknas || (d.intl && !d.affarer?.length && !d.us)) h += `<p class="b-note">${d.intl ? intlMiss(s.sym) : 'Bolaget finns inte i Finansinspektionens insynsregister.'}</p>`;
     else if (!d.affarer?.length) h += '<p class="b-note">Inga anmälda insynsaffärer de senaste tolv månaderna.</p>';
     else h += `<div class="b-trades">${d.affarer.slice(0, 4).map((a) => `<div><span class="num faint">${esc(dag(a.datum))}</span><span class="b-ell">${esc(a.person)}<span class="faint"> · ${esc(a.roll || '')}</span></span>${tradePill(a.typ)}<span class="num">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : '–'}</span></div>`).join('')}</div>
       <div class="b-kv"><span>Köp 12 mån</span><b class="num">${d.kop.antal} st · ${esc(mny(d.kop.varde, d.valuta))}</b></div><div class="b-kv"><span>Sälj 12 mån</span><b class="num">${d.salj.antal} st · ${esc(mny(d.salj.varde, d.valuta))}</b></div>`;
-    h += `<div class="b-kv"><span>Blankat${tip('Blankning')}</span><b class="num">${!b || b.error ? '<span class="faint">FI svarar inte</span>' : b.bolag ? `${esc(pc(b.bolag.summa))} · ${b.bolag.positioner.length} ${EN ? 'investors' : 'investerare'}` : (EN ? 'No reported position' : 'Ingen anmäld position')}</b></div>`;
-    box.innerHTML = h + '<p class="b-src">Källa: Finansinspektionen.</p>';
+    if (b?.intl) h += b.kort?.andel != null ? `<div class="b-kv"><span>Blankat${tip('Blankning')}</span><b class="num">${esc(pc(b.kort.andel))} ${EN ? 'of free float' : 'av fria aktier'}</b></div>` : '';
+    else h += `<div class="b-kv"><span>Blankat${tip('Blankning')}</span><b class="num">${!b || b.error ? '<span class="faint">FI svarar inte</span>' : b.bolag ? `${esc(pc(b.bolag.summa))} · ${b.bolag.positioner.length} ${EN ? 'investors' : 'investerare'}` : (EN ? 'No reported position' : 'Ingen anmäld position')}</b></div>`;
+    box.innerHTML = h + `<p class="b-src">${d?.intl ? intlSrc(d) : 'Källa: Finansinspektionen.'}</p>`;
   });
 }
 function bRiskMini(s) {
@@ -2728,7 +2793,7 @@ function r6Bars(el, groups, fmt, title) {
 }
 
 function bRiskOld(panel, ctx) {
-  const { s, se, st, get, idxName } = ctx; const sShort = /^0P/.test(s.sym) ? (EN ? 'the fund' : 'fonden') : short(s.sym);
+  const { s, se, st, get, idxName, isEq } = ctx; const sShort = /^0P/.test(s.sym) ? (EN ? 'the fund' : 'fonden') : short(s.sym);
   const f = s.faktorer || []; const lvl = lvlOf(s.poang);
   const U = cur(s.valuta); const miss = `<span class="faint">${EN ? 'Missing' : 'Saknas'}</span>`;
   const own = getPort().filter((h) => h.sym === s.sym).reduce((a, h) => a + h.antal, 0);
@@ -2870,13 +2935,18 @@ function bRiskOld(panel, ctx) {
       <p class="b-src">${EN ? 'Operating profit divided by sales. The month is when the quarter ended. A small spread means an even profit.' : 'Rörelseresultat delat med försäljning. Månaden är när kvartalet slutade. Liten spridning betyder jämn vinst.'}</p>`;
   });
   /* Händelser och signaler */
-  Promise.all([get.kal().catch(() => null), se ? get.insyn().catch(() => null) : null, se ? get.blank().catch(() => null) : null, repP]).then(([kal, ins, bl, rep]) => {
+  Promise.all([get.kal().catch(() => null), isEq ? get.insyn().catch(() => null) : null, isEq ? get.blank().catch(() => null) : null, repP]).then(([kal, ins, bl, rep]) => {
     const box = $('#r-sig'); if (!box) return;
     const today = isoDay(Date.now()); const out = [];
     const sig = (c, n, sub, v) => out.push(`<div class="r-sig"><i class="${c}"></i><span><span>${esc(n)}</span><span class="small faint">${esc(sub)}</span></span><b class="num">${v}</b></div>`);
     if (kal && !kal.error && kal.rapport) { const fut = kal.rapport >= today; const n = daysTo(kal.rapport);
       sig('info', fut ? (EN ? 'Next report' : 'Nästa rapport') : (EN ? 'Latest report' : 'Senaste rapport'), fut ? `${kal.rapportUppskattad ? (EN ? 'Preliminary date. ' : 'Preliminärt datum. ') : ''}${EN ? 'The price often moves more around reports' : 'Kursen brukar röra sig mer runt rapporter'}` : (EN ? 'The date of the next one is not known' : 'Datum för nästa är inte känt'), `${esc(bDate(kal.rapport, false))}${fut ? ` · ${n === 0 ? (EN ? 'today' : 'i dag') : `${EN ? 'in' : 'om'} ${n} ${EN ? 'days' : 'dagar'}`}` : ''}`); }
     else sig('info', EN ? 'Next report' : 'Nästa rapport', EN ? 'No known date' : 'Inget känt datum', miss);
+    if (!se && isEq) {
+      if (ins && !ins.error && ins.affarer?.length) { const net = (ins.kop.varde || 0) - (ins.salj.varde || 0); sig(net > 0 ? 'up' : net < 0 ? 'down' : 'mut', EN ? 'Insider trading, 12 mo' : 'Insynshandel, 12 mån', ins.kop.antal + ins.salj.antal ? `${EN ? 'Net' : 'Netto'} ${net > 0 ? '+' : net < 0 ? '−' : ''}${mny(Math.abs(net), ins.valuta)}` : (EN ? 'Only grants, gifts and options' : 'Bara tilldelningar, gåvor och optioner'), `${ins.kop.antal} ${EN ? 'buys' : 'köp'} · ${ins.salj.antal} ${EN ? 'sells' : 'sälj'}`); }
+      else if (ins && !ins.error && ins.us) sig('mut', EN ? 'Insider trading, 12 mo' : 'Insynshandel, 12 mån', EN ? 'No reported trades' : 'Inga anmälda affärer', '0');
+      if (bl?.kort?.andel != null) { const a = bl.kort.andel; sig(a < 2 ? 'up' : a < 5 ? 'warn' : 'down', EN ? 'Short selling' : 'Blankning', EN ? 'Share of the free float' : 'Andel av de fritt handlade aktierna', bPct(a, 2)); }
+    }
     if (se) {
       if (ins && !ins.error && !ins.saknas && ins.kop) { const net = (ins.kop.varde || 0) - (ins.salj.varde || 0); sig(net > 0 ? 'up' : net < 0 ? 'down' : 'mut', EN ? 'Insider trading, 12 mo' : 'Insynshandel, 12 mån', ins.kop.antal + ins.salj.antal ? `${EN ? 'Net' : 'Netto'} ${net > 0 ? '+' : net < 0 ? '−' : ''}${mny(Math.abs(net), ins.valuta)}` : (EN ? 'No reported purchases or sales' : 'Inga anmälda köp eller försäljningar'), `${ins.kop.antal} ${EN ? 'buys' : 'köp'} · ${ins.salj.antal} ${EN ? 'sells' : 'sälj'}`); }
       else sig('mut', EN ? 'Insider trading, 12 mo' : 'Insynshandel, 12 mån', ins?.saknas ? (EN ? 'The company was not found in the register' : 'Bolaget hittades inte i registret') : (EN ? 'Could not be fetched right now' : 'Kunde inte hämtas just nu'), miss);
@@ -2886,7 +2956,7 @@ function bRiskOld(panel, ctx) {
     const hf = f.find((x) => x[0] === 'Handel'); if (hf) sig(LV[hf[1]].c, EN ? 'Trading' : 'Handel', hf[3], esc(String(hf[2]).replace(/^Omsätter ca /, '').replace(/ per dag$/, EN ? ' a day' : '/dag')));
     if (rep && !rep.error) { const T = rep.ttm || rep.ar?.[rep.ar.length - 1]; const A = rep.ar?.[rep.ar.length - 1]; const src = T && T.netto != null && T.utd ? T : A && A.netto != null && A.utd ? A : null;
       if (src) { const c1 = src.netto / Math.abs(src.utd); const c2 = src.fcf != null ? src.fcf / Math.abs(src.utd) : null; sig(c1 >= 1.5 ? 'up' : c1 >= 1 ? 'warn' : 'down', EN ? 'The dividend' : 'Utdelningen', c2 != null ? `${EN ? 'Free cash flow covers it' : 'Fritt kassaflöde täcker den'} ${bn(c2, 1)} ${EN ? 'times' : 'ggr'}` : '', `${EN ? 'covered' : 'täcks'} ${bn(c1, 1)} ${EN ? 'times by profit' : 'ggr av vinsten'}`); } }
-    box.innerHTML = out.join('') + (se ? `<p class="b-src">${EN ? 'Insider trading and short selling from Finansinspektionen.' : 'Insynshandel och blankning från Finansinspektionen.'} <a href="#" data-bgo="insyn">${EN ? 'See all →' : 'Se allt →'}</a></p>` : '');
+    box.innerHTML = out.join('') + (se ? `<p class="b-src">${EN ? 'Insider trading and short selling from Finansinspektionen.' : 'Insynshandel och blankning från Finansinspektionen.'} <a href="#" data-bgo="insyn">${EN ? 'See all →' : 'Se allt →'}</a></p>` : isEq && (ins?.affarer?.length || bl?.kort) ? `<p class="b-src">${esc(intlSrc(ins || bl))} <a href="#" data-bgo="insyn">${EN ? 'See all →' : 'Se allt →'}</a></p>` : '');
   });
 }
 
@@ -2963,7 +3033,7 @@ function bRapporter(panel, ctx) {
 
 /* ---------- Insyn, kalender, nyheter, om ---------- */
 function bInsyn(panel, ctx) {
-  panel.innerHTML = `<div class="b-grid">${bCard('c7', `${bLabel('Insynshandel', 'Insynshandel')}<p class="small muted" style="margin:4px 0 10px">Personer i bolagets ledning och styrelse måste anmäla sina affärer i aktien. Här är de senaste tolv månaderna.</p><div id="i-body" class="stack" style="gap:14px">${loading('Hämtar insynsaffärer …')}</div>`)}${bCard('c5', `${bLabel('Blankning', 'Blankning')}<div id="i-blank" class="stack" style="gap:14px;margin-top:8px">${loading('Hämtar blankning …')}</div>`)}</div>`;
+  panel.innerHTML = `<div class="b-grid">${bCard('c7', `${bLabel('Insynshandel', 'Insynshandel')}<p class="small muted" style="margin:4px 0 10px">Personer i bolagets ledning och styrelse${!ctx.se && !/\./.test(ctx.sym) ? ', och i USA även storägare med över 10 %,' : ''} måste anmäla sina affärer i aktien. Här är de senaste tolv månaderna.</p><div id="i-body" class="stack" style="gap:14px">${loading('Hämtar insynsaffärer …')}</div>`)}${bCard('c5', `${bLabel('Blankning', 'Blankning')}<div id="i-blank" class="stack" style="gap:14px;margin-top:8px">${loading('Hämtar blankning …')}</div>`)}</div>`;
   ctx.get.insyn().then((d) => { const b = $('#i-body'); if (b) b.innerHTML = insynHTML(d); });
   ctx.get.blank().then((d) => { const b = $('#i-blank'); if (b) b.innerHTML = blankHTML(d); });
 }
@@ -3750,6 +3820,7 @@ const ORD = {
   'Insatt': 'Summan av det du betalat för dina köp, med courtage om du skrivit in det. Köp utan belopp räknas inte med.',
   'Sedan köp': 'Hur mycket portföljen är värd nu jämfört med det du satt in, i kronor och procent. Sålda aktier och utdelningar räknas inte med.',
   'Väntad utdelning': 'Vad dina aktier väntas dela ut det kommande året om bolagen betalar samma som senast, omräknat till kronor med dagens växelkurs. Utländsk källskatt är inte avdragen.',
+  'Dagar att täcka': 'Hur många dagars normal handel det skulle ta för alla som blankat att köpa tillbaka sina aktier. Ett högt tal betyder att kursen kan stiga snabbt om många vill täcka samtidigt.',
   'ISK-skatt': 'På investeringssparkonto och kapitalförsäkring betalar du en schablonskatt varje år i stället för skatt på vinst. Från 2026 är de första 300 000 kronorna, räknat på alla dina konton tillsammans, skattefria.',
   'Riskvakten': 'Säger till när något ändras i aktier du äger eller bevakar: riskkollen, insynsaffärer, blankning, rapporter och utdelningar. Den beskriver vad som hänt, aldrig vad du ska göra.',
   'Mot OMXS30': 'Hur din tidsviktade avkastning sedan första köpet står sig mot Stockholmsbörsens 30 största bolag (OMXS30) under samma tid, i procentenheter. I diagrammet ser du också vad pengarna hade varit värda i kronor om du satt in dem i OMXS30 samma dagar. Indexet räknas utan utdelningar.',

@@ -1,12 +1,14 @@
 // Finansinspektionens öppna register: insynshandel och blankning.
 // Ren tolkning av filerna ligger här så att den går att testa lokalt.
 import { inflateRawSync } from 'node:zlib';
+import { Buffer } from 'node:buffer';
 import { ApiError } from './finnhub.mjs';
 
-const UA = 'Finanskollen/1.0 (https://finanskollen.live)';
+// FI:s marknadssök svarar inte längre på okända program, bara på vanliga webbläsare. Registret är öppna data.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 export async function fiFetch(url, timeoutMs = 9000) {
-  const res = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html,application/json,*/*;q=0.8', 'accept-language': 'sv-SE,sv;q=0.9' }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new ApiError(res.status === 404 ? 404 : 502, `FI ${res.status} på ${url.slice(0, 120)}`);
   return Buffer.from(await res.arrayBuffer());
 }

@@ -9,20 +9,23 @@ const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 export default async (req) => {
   try {
-    const namn = (new URL(req.url).searchParams.get('namn') || '').trim().slice(0, 80);
-    if (namn) return cached(await forCompany(namn), 6 * 3600);
+    const u = new URL(req.url);
+    const uppslag = (u.searchParams.get('uppslag') || '').trim().slice(0, 80);
+    if (uppslag) return cached({ namn: await lookupName(uppslag) }, 30 * 86400);
+    const namn = (u.searchParams.get('namn') || '').trim().slice(0, 80);
+    if (namn) return cached(await forCompany(namn, u.origin), 6 * 3600);
     return cached(await overview(), 3600);
   } catch (e) { return fail(e); }
 };
 
-async function exportRows(utgivare, days) {
+async function exportRows(utgivare, days, timeoutMs = 9500) {
   const p = new URLSearchParams({
     SearchFunctionType: 'Insyn', Utgivare: utgivare, 'PersonILedandeStällningNamn': '',
     'Transaktionsdatum.From': '', 'Transaktionsdatum.To': '',
     'Publiceringsdatum.From': day(Date.now() - days * 864e5), 'Publiceringsdatum.To': day(Date.now() + 864e5),
     button: 'export'
   });
-  const buf = await fiFetch(`${BASE}/Search/Search?${p}`, 9500);
+  const buf = await fiFetch(`${BASE}/Search/Search?${p}`, timeoutMs);
   return parseInsyn(decodeFiText(buf));
 }
 
@@ -30,7 +33,7 @@ const trade = (a) => ({ datum: a.datum, bolag: a.bolag, person: a.person, roll: 
 const isTrade = (a) => a.typ === 'Köp' || a.typ === 'Sälj';
 
 async function overview() {
-  const rows = (await exportRows('', 7)).filter(isTrade);
+  const rows = (await exportRows('', 7, globalThis.Deno ? 25000 : 9500)).filter(isTrade);
   const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde);
   return {
     kalla: 'Finansinspektionen',
@@ -42,17 +45,25 @@ async function overview() {
   };
 }
 
-async function forCompany(namn) {
-  // Hitta bolagets exakta namn i registret via FI:s egen sökhjälp
+// Bolagets exakta namn i registret via FI:s egen sökhjälp. Svaret sparas i Netlifys cache i 30 dagar.
+async function lookupName(namn) {
   const want = normName(namn);
   if (!want) throw new ApiError(400, 'namn saknas');
   const term = want.split(' ').sort((a, z) => z.length - a.length)[0];
-  const buf = await fiFetch(`${BASE}/AutoComplete/H%C3%A4mtaAutoCompleteListaFull?sokfunktion=Insyn&falt=Utgivare&sokterm=${encodeURIComponent(term)}`, 6000);
+  const buf = await fiFetch(`${BASE}/AutoComplete/H%C3%A4mtaAutoCompleteListaFull?sokfunktion=Insyn&falt=Utgivare&sokterm=${encodeURIComponent(term)}`, globalThis.Deno ? 12000 : 4000);
   const names = parseList(buf.toString('utf8'));
-  const exact = names.find((n) => sameName(n, namn)) || names.find((n) => nameMatch(n, namn));
+  return names.find((n) => sameName(n, namn)) || names.find((n) => nameMatch(n, namn)) || null;
+}
+
+async function forCompany(namn, origin) {
+  // Som vanlig funktion stoppar Netlify efter 10 sekunder. Som edge-funktion (nära användaren i Europa) får den ta längre tid.
+  const start = Date.now(); const budget = globalThis.Deno ? 25000 : 9300;
+  // Namnet hämtas via vår egen cachade uppslagning, så FI:s sökhjälp bara behöver frågas en gång per bolag
+  const r = await fetch(`${origin}/api/insyn?uppslag=${encodeURIComponent(namn)}`, { signal: AbortSignal.timeout(globalThis.Deno ? 13000 : 4500) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const exact = r && 'namn' in r ? r.namn : await lookupName(namn);
   if (!exact) return { saknas: true, kalla: 'Finansinspektionen', hamtad: new Date().toISOString() };
 
-  const rows = (await exportRows(exact, 365)).filter((a) => sameName(a.bolag, exact) || nameMatch(a.bolag, exact));
+  const rows = (await exportRows(exact, 365, Math.max(2500, budget - (Date.now() - start)))).filter((a) => sameName(a.bolag, exact) || nameMatch(a.bolag, exact));
   const trades = rows.filter(isTrade);
   const curs = {}; for (const a of trades) if (a.valuta) curs[a.valuta] = (curs[a.valuta] || 0) + 1;
   const valuta = Object.entries(curs).sort((a, z) => z[1] - a[1])[0]?.[0] || 'SEK';
