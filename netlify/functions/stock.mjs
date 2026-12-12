@@ -86,7 +86,11 @@ async function fromYahoo(sym) {
     ['Utdelning', raw(s?.summaryDetail?.dividendYield) ? `${(raw(s.summaryDetail.dividendYield) * 100).toFixed(1).replace('.', ',')} %` : null]
   ].filter((x) => x[1]);
 
-  const nyckeltal = s && (price.quoteType || 'EQUITY') === 'EQUITY' ? keyFigures(s, cur) : [];
+  // P/S när bolaget redovisar i en annan valuta än aktien handlas i: börsvärdet räknas om till rapportvalutan
+  let fxRep = null;
+  const fcur0 = s?.financialData?.financialCurrency;
+  if (s && fcur0 && cur && fcur0 !== cur && !/^GB[pX]$/.test(cur)) { try { const q = (await yChart(`${cur.toUpperCase()}${fcur0.toUpperCase()}=X`, '5d', '1d'))?.quote?.kurs; if (q > 0) fxRep = q; } catch { /* utan växelkurs visas P/S som saknad */ } }
+  const nyckeltal = s && (price.quoteType || 'EQUITY') === 'EQUITY' ? keyFigures(s, cur, fxRep) : [];
   return {
     sym, namn, kalla: 'Yahoo Finance', nyckeltal,
     // ETP:er och certifikat kallar Yahoo ETF eller aktie. Namnet avgör.
@@ -186,7 +190,7 @@ export function shortExchange(x) {
   return x.length > 22 ? x.split(' - ')[0] : x;
 }
 // Nyckeltal för bolagssidan. Värden som saknas skickas som null och visas som "Saknas".
-function keyFigures(s, cur) {
+function keyFigures(s, cur, fxRep = null) {
   const sd = s.summaryDetail || {}; const fd = s.financialData || {}; const ks = s.defaultKeyStatistics || {};
   const unit = cur === 'SEK' ? 'kr' : cur;
   // Vinst och försäljning redovisas i bolagets rapportvaluta, som kan skilja sig från kursens valuta
@@ -195,10 +199,11 @@ function keyFigures(s, cur) {
   const n1 = (v) => (v == null || !Number.isFinite(v) ? null : v.toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
   const pc = (v) => (v == null || !Number.isFinite(v) ? null : `${n1(v * 100)} %`);
   const pos = (v) => (v != null && v > 0 ? v : null);
-  const pe = pos(raw(sd.trailingPE)); const fpe = pos(raw(sd.forwardPE)); const eps = raw(ks.trailingEps);
+  const pe = pos(raw(sd.trailingPE)); const fwe = raw(ks.forwardEps); const pxNow = raw(s.price?.regularMarketPrice) ?? raw(sd.previousClose); const fpe = pos(raw(sd.forwardPE)) ?? (fcur === cur && fwe > 0 && pxNow > 0 ? pxNow / fwe : null); const eps = raw(ks.trailingEps);
   const pb = pos(raw(ks.priceToBook));
   // Yahoo räknar P/S med kursen och försäljningen i var sin valuta när bolaget redovisar i en annan valuta än aktien handlas i. Då visar vi den inte.
-  const ps = fcur === cur ? pos(raw(sd.priceToSalesTrailing12Months)) : null;
+  const mcap = raw(sd.marketCap) ?? raw(s.price?.marketCap); const rev0 = raw(fd.totalRevenue);
+  const ps = fcur === cur ? (pos(raw(sd.priceToSalesTrailing12Months)) ?? (mcap > 0 && rev0 > 0 ? mcap / rev0 : null)) : (fxRep && mcap > 0 && rev0 > 0 ? (mcap * fxRep) / rev0 : null);
   const dy = raw(sd.dividendYield); const dr = raw(sd.dividendRate) ?? raw(sd.trailingAnnualDividendRate);
   const pm = raw(fd.profitMargins); const om = raw(fd.operatingMargins); const roe = raw(fd.returnOnEquity);
   const rg = raw(fd.revenueGrowth); const rev = raw(fd.totalRevenue); const de = raw(fd.debtToEquity);
