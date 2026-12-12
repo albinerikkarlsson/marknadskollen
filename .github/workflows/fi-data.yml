@@ -5,6 +5,10 @@ on:
     - cron: '17 5-21 * * 1-5'
     - cron: '17 9 * * 0,6'
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Hämta alla 13 månader (ja/nej)'
+        default: 'nej'
   push:
     branches: [fi-test]
 permissions:
@@ -13,13 +17,18 @@ concurrency: fi-data
 jobs:
   hamta:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node scripts/fi-sync.mjs /tmp/out
+      - name: Hämta förra körningens data
+        continue-on-error: true
+        run: git clone -q --depth 1 --branch fi-data "https://github.com/${{ github.repository }}.git" /tmp/prev
+      - run: node scripts/fi-sync.mjs /tmp/out /tmp/prev
+        env:
+          FULL: ${{ github.event.inputs.full == 'ja' && '1' || '' }}
       - name: Spara på grenen fi-data
         run: |
           cd /tmp/out
