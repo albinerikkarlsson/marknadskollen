@@ -24,7 +24,9 @@ export default async (req) => {
       const d = await yahoo(`/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(sym)}`, params, { ...w, timeoutMs: 4000 });
       const r = buildReports(d);
       if (r.ar.length || r.kvartal.length) return cached({ sym, ...r, kalla: 'Yahoo Finance', hamtad: new Date().toISOString() }, 12 * 3600);
-      fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: tomt svar (${(d?.timeseries?.result || []).length} serier)`);
+      const res = d?.timeseries?.result || []; const ex = res.find((x) => Object.keys(x).some((k) => k !== 'meta' && k !== 'timestamp')) || res[0];
+      fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: tomt svar (${res.length} serier) ${JSON.stringify(ex || d).slice(0, 600)}`);
+      break;
     } catch (e) { fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: ${String(e?.message || e).slice(0, 200)}`); }
   }
   console.error('[rapporter]', sym, fel.join(' | '));

@@ -27,7 +27,7 @@ export function buildReports(json) {
     const m = type.match(/^(annual|quarterly|trailing)(.+)$/); if (!m || !key[m[2]]) continue;
     for (const x of r[type] || []) {
       if (!x || !x.asOfDate) continue;
-      const v = x.reportedValue?.raw;
+      const rv = x.reportedValue; const v = typeof rv === 'number' ? rv : rv?.raw ?? (typeof rv === 'string' ? Number(rv) : typeof x.value === 'number' ? x.value : undefined);
       if (typeof v !== 'number' || !Number.isFinite(v)) continue;
       if (x.currencyCode && !valuta && m[2] !== 'DilutedAverageShares') valuta = x.currencyCode;
       (by[m[1]][x.asOfDate] ||= {})[key[m[2]]] = v;
