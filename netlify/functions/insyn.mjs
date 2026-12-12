@@ -4,6 +4,19 @@ import { fiFetch, decodeFiText, parseInsyn, normName, sameName, nameMatch } from
 // GET /api/insyn            →  största och senaste insynsaffärerna den senaste veckan
 // GET /api/insyn?namn=AB Volvo  →  insynsaffärer i ett bolag det senaste året
 // Källa: Finansinspektionens insynsregister (öppna data).
+// FI svarar inte på frågor från Netlifys servrar. Datan hämtas därför av GitHub varje timme
+// (scripts/fi-sync.mjs) och läses här från grenen fi-data. Svarar inte den frågas FI direkt.
+const GH = 'https://raw.githubusercontent.com/albinerikkarlsson/marknadskollen/fi-data/insyn/';
+let IDX = null; let IDX_AT = 0;
+async function ghJson(file, ms = 6000) {
+  const r = await fetch(GH + file, { signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new ApiError(r.status === 404 ? 404 : 502, 'fi-data ' + r.status);
+  return r.json();
+}
+async function ghIndex() {
+  if (IDX && Date.now() - IDX_AT < 10 * 60e3) return IDX;
+  IDX = await ghJson('_index.json'); IDX_AT = Date.now(); return IDX;
+}
 const BASE = 'https://marknadssok.fi.se/Publiceringsklient/sv-SE';
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -13,8 +26,8 @@ export default async (req) => {
     const uppslag = (u.searchParams.get('uppslag') || '').trim().slice(0, 80);
     if (uppslag) return cached({ namn: await lookupName(uppslag) }, 30 * 86400);
     const namn = (u.searchParams.get('namn') || '').trim().slice(0, 80);
-    if (namn) return cached(await forCompany(namn, u.origin), 6 * 3600);
-    return cached(await overview(), 3600);
+    if (namn) return cached(await ghCompany(namn).catch(() => forCompany(namn, u.origin)), 3 * 3600);
+    return cached(await ghOverview().catch(() => overview()), 3600);
   } catch (e) { return fail(e); }
 };
 
@@ -42,6 +55,42 @@ async function overview() {
     storsta: sek.slice().sort((a, z) => z.varde - a.varde).slice(0, 10).map(trade),
     senaste: rows.slice().sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 15).map(trade),
     hamtad: new Date().toISOString()
+  };
+}
+
+function summarize(exact, rows, hamtad) {
+  const since = day(Date.now() - 365 * 864e5);
+  rows = rows.filter((a) => String(a.datum) >= since);
+  const trades = rows.filter(isTrade);
+  const curs = {}; for (const a of trades) if (a.valuta) curs[a.valuta] = (curs[a.valuta] || 0) + 1;
+  const valuta = Object.entries(curs).sort((a, z) => z[1] - a[1])[0]?.[0] || 'SEK';
+  const sum = (typ) => { const x = trades.filter((a) => a.typ === typ); return { antal: x.length, varde: x.filter((a) => a.valuta === valuta).reduce((s, a) => s + (a.varde || 0), 0) }; };
+  return {
+    kalla: 'Finansinspektionen', bolag: exact, period: '12 månader', valuta,
+    kop: sum('Köp'), salj: sum('Sälj'), ovrigt: rows.length - trades.length,
+    affarer: rows.slice().sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 25).map(trade),
+    lank: `${BASE}/Search/Search?SearchFunctionType=Insyn&Utgivare=${encodeURIComponent(exact)}&button=search`,
+    hamtad
+  };
+}
+
+async function ghCompany(namn) {
+  const idx = await ghIndex();
+  const hit = idx.bolag.find((b) => b.namnen.some((n) => sameName(n, namn))) || idx.bolag.find((b) => b.namnen.some((n) => nameMatch(n, namn)));
+  if (!hit) return { saknas: true, kalla: 'Finansinspektionen', hamtad: idx.uppdaterad };
+  const f = await ghJson(hit.key + '.json');
+  return summarize(hit.namn, f.affarer || [], idx.uppdaterad);
+}
+
+async function ghOverview() {
+  const [idx, v] = await Promise.all([ghIndex(), ghJson('_vecka.json')]);
+  const rows = (v.affarer || []).filter(isTrade);
+  const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde);
+  return {
+    kalla: 'Finansinspektionen', period: '7 dagar', antal: rows.length,
+    storsta: sek.slice().sort((a, z) => z.varde - a.varde).slice(0, 10).map(trade),
+    senaste: rows.slice().sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 15).map(trade),
+    hamtad: idx.uppdaterad
   };
 }
 
