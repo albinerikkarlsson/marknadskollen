@@ -2667,7 +2667,7 @@ function bRisk6(box, ctx) {
           ${rows.filter((r) => R6_K.includes(r.n)).map(row).join('') || `<p class="b-note">${EN ? 'Missing' : 'Saknas'}</p>`}<div class="r6-chips" id="r6-kchips"></div></section>
       </div>
       <section class="b-card r6-big"><div class="b-ch"><div><h3 class="r6-h">${EN ? 'How it has felt to own the stock' : 'Så har det känts att äga aktien'}</h3><span class="small muted" id="r6-bigs">${loading()}</span></div>
-        <div class="b-segc" role="tablist">${[['kurs', EN ? 'Price' : 'Kursen'], ['vinst', EN ? 'Earnings' : 'Vinsten'], ['kassa', EN ? 'Cash flow' : 'Kassaflödet']].map(([k, t], i) => `<button type="button" role="tab" data-r6v="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</div></div>
+        <div class="b-segc" role="tablist" hidden>${[['kurs', EN ? 'Price' : 'Kursen'], ['vinst', EN ? 'Earnings' : 'Vinsten'], ['kassa', EN ? 'Cash flow' : 'Kassaflödet']].map(([k, t], i) => `<button type="button" role="tab" data-r6v="${k}" aria-selected="${i === 0}">${t}</button>`).join('')}</div></div>
         <div id="r6-chart"></div><div class="r6-tiles" id="r6-tiles"></div></section>
     </div>
     <aside class="r6-col">
@@ -2694,6 +2694,11 @@ function bRisk6(box, ctx) {
         if (Math.abs(ch) >= 15) three.push({ p: 1, c: ch < 0 ? 'warn' : 'up', ic: 'line', t: ch < 0 ? (EN ? 'Earnings swing with the economy' : 'Vinsten svänger') : (EN ? 'Earnings are growing' : 'Vinsten växer'), s: `${EN ? 'Earnings per share' : 'Vinst per aktie'} ${pct(ch, 0)} ${y(a1)} → ${y(a2)}` }); }
     }
     const el = $('#r6-bchips'); if (el) el.innerHTML = chips.map(([k, v, c]) => `<div class="tile"><span>${esc(k)}</span><b class="num" style="color:var(--${c})">${esc(v)}</b></div>`).join('');
+    // Flikarna Vinsten och Kassaflödet visas bara när rapporterna har siffror för dem
+    const has = { vinst: !!rep?.ar.some((a) => a.eps != null), kassa: !!rep?.ar.some((a) => a.fcf != null) };
+    document.querySelectorAll('.r6-big [data-r6v]').forEach((b) => { if (b.dataset.r6v !== 'kurs') b.hidden = !has[b.dataset.r6v]; });
+    const sc = $('.r6-big .b-segc'); if (sc) sc.hidden = !has.vinst && !has.kassa;
+    if (view !== 'kurs' && !has[view]) { view = 'kurs'; document.querySelectorAll('.r6-big [data-r6v]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.r6v === 'kurs'))); }
     valCard(); drawThree(false); if (view !== 'kurs') drawBig(); });
   // Värdering: P/E på en skala, och vad P/E blir med den lägsta vinsten de senaste åren
   const pe = (() => { const v = (s.nyckeltal || []).find((x) => x[0] === 'P/E')?.[1]; const n = v ? Number(String(v).replace(/\s/g, '').replace(',', '.')) : null; return Number.isFinite(n) && n > 0 ? n : null; })();
@@ -2710,7 +2715,21 @@ function bRisk6(box, ctx) {
   valCard();
   // Kursen mot index senaste året, i kronor
   let view = 'kurs'; let ser = null;
-  const drawBig = () => { const el = $('#r6-chart'); if (!el) return;
+  let kursTiles = '';
+  const tileH = (list) => list.map(([k, v, sb, c]) => `<div class="tile"><span>${esc(k)}</span><b class="num" style="color:var(--${c})">${esc(v)}</b><small class="num">${esc(sb)}</small></div>`).join('');
+  const repTiles = () => { const t = rep.ttm || rep.ar[rep.ar.length - 1]; const ar = rep.ar; const mdr = (v) => v == null ? (EN ? 'Missing' : 'Saknas') : `${bn(v / 1e9, 1)} ${EN ? 'bn' : 'mdr'} ${U}`;
+    if (view === 'vinst') { const e = ar.map((a) => a.eps).filter((x) => x != null); const a1 = ar[ar.length - 2]?.eps, a2 = ar[ar.length - 1]?.eps; const ch = a1 > 0 && a2 != null ? (a2 / a1 - 1) * 100 : null; const neg = ar.filter((a) => a.eps != null && a.eps < 0).length;
+      return tileH([[EN ? 'Earnings per share, 12 mo' : 'Vinst per aktie, 12 mån', t.eps != null ? `${bn(t.eps, 2)} ${U}` : (EN ? 'Missing' : 'Saknas'), '', t.eps < 0 ? 'down' : 'ink'],
+        [EN ? 'Change last year' : 'Förändring senaste året', ch != null ? pct(ch, 0) : (EN ? 'Missing' : 'Saknas'), ch != null ? `${String(ar[ar.length - 2].datum).slice(0, 4)} → ${String(ar[ar.length - 1].datum).slice(0, 4)}` : '', ch == null ? 'ink' : ch >= 0 ? 'up' : 'down'],
+        [EN ? 'Lowest of the years' : 'Lägsta av åren', e.length ? `${bn(Math.min(...e), 2)} ${U}` : (EN ? 'Missing' : 'Saknas'), `${e.length} ${EN ? 'years' : 'år'}`, 'ink'],
+        [EN ? 'Years with a loss' : 'År med förlust', `${neg} ${EN ? 'of' : 'av'} ${e.length}`, '', neg ? 'warn' : 'up']]); }
+    const p = t.fcf > 0 && t.utd != null ? (-t.utd / t.fcf) * 100 : null; const negF = ar.filter((a) => a.fcf != null && a.fcf < 0).length; const nF = ar.filter((a) => a.fcf != null).length;
+    return tileH([[EN ? 'Free cash flow, 12 mo' : 'Fritt kassaflöde, 12 mån', mdr(t.fcf), '', t.fcf < 0 ? 'down' : 'ink'],
+      [EN ? 'Dividends paid, 12 mo' : 'Utbetald utdelning, 12 mån', t.utd != null ? mdr(-t.utd) : (EN ? 'Missing' : 'Saknas'), '', 'ink'],
+      [EN ? 'Share to dividends' : 'Andel till utdelning', p != null ? `${nf(p, 0)} %` : (EN ? 'Missing' : 'Saknas'), EN ? 'of free cash flow' : 'av fria kassaflödet', p == null ? 'ink' : p > 100 ? 'warn' : 'up'],
+      [EN ? 'Years with negative cash flow' : 'År med negativt kassaflöde', `${negF} ${EN ? 'of' : 'av'} ${nF}`, '', negF ? 'warn' : 'up']]); };
+  const drawBig = () => { const el = $('#r6-chart'); if (!el) return; const te = $('#r6-tiles');
+    if (te) te.innerHTML = view === 'kurs' || !rep ? kursTiles : repTiles();
     if (view === 'kurs') { if (!ser) { el.innerHTML = loading('Hämtar kurser …'); return; } if (ser.error) { el.innerHTML = `<p class="b-note">${EN ? 'The prices could not be fetched.' : 'Kurserna kunde inte hämtas.'}</p>`; return; } r6Line(el, ser, U, idxName); return; }
     if (!rep) { el.innerHTML = `<p class="b-note">${EN ? 'Reports are missing for this security.' : 'Rapporter saknas för det här värdepappret.'}</p>`; return; }
     const ar = [...rep.ar, ...(rep.ttm ? [{ ...rep.ttm, datum: '12m' }] : [])].slice(-5); const lab = (d) => (d.datum === '12m' ? (EN ? '12 mo' : '12 mån') : String(d.datum).slice(0, 4));
@@ -2732,11 +2751,10 @@ function bRisk6(box, ctx) {
     const ratio = stt?.vol1 && stt?.idxVol1 ? stt.vol1 / stt.idxVol1 : null; vol = ratio;
     $('#r6-bigs').innerHTML = `10 000 ${esc(U)} ${EN ? 'over the last year' : 'senaste året'}${ratio ? ` · ${EN ? 'moves' : 'svänger'} <b style="color:var(--${ratio >= 1.3 ? 'warn' : 'ink'})">${bn(ratio, 1)} ${EN ? 'times as much as' : 'gånger så mycket som'}</b> ${esc(idxName)}` : ''}`;
     const last = ser.pts[ser.pts.length - 1];
-    $('#r6-tiles').innerHTML = [[EN ? 'Value after a year' : 'Värde efter ett år', money(last[1]), `${idxName} ${money(last[2])}`, 'ink'],
+    kursTiles = tileH([[EN ? 'Value after a year' : 'Värde efter ett år', money(last[1]), `${idxName} ${money(last[2])}`, 'ink'],
       [EN ? 'Normal swing in a year' : 'Normal svängning på ett år', stt?.vol1 ? '± ' + money(stt.vol1 * 100) : '–', stt?.idxVol1 ? `${idxName} ± ${money(stt.idxVol1 * 100)}` : '', 'warn'],
       [EN ? 'Worst day' : 'Sämsta dagen', stt?.worst ? money(stt.worst.v * 100) : '–', stt?.worst ? dayShort(new Date(stt.worst.t * 1000).toISOString()) : '', 'down'],
-      ['Beta', s.beta != null ? bn(s.beta, 2) : '–', s.beta != null ? (s.beta < 0.8 ? (EN ? 'calmer than the market' : 'lugnare än börsen') : s.beta <= 1.3 ? (EN ? 'follows the market' : 'följer börsen') : (EN ? 'stronger than the market' : 'starkare än börsen')) : '', 'ink']]
-      .map(([k, v, sb, c]) => `<div class="tile"><span>${esc(k)}</span><b class="num" style="color:var(--${c})">${esc(v)}</b><small class="num">${esc(sb)}</small></div>`).join('');
+      ['Beta', s.beta != null ? bn(s.beta, 2) : '–', s.beta != null ? (s.beta < 0.8 ? (EN ? 'calmer than the market' : 'lugnare än börsen') : s.beta <= 1.3 ? (EN ? 'follows the market' : 'följer börsen') : (EN ? 'stronger than the market' : 'starkare än börsen')) : '', 'ink']]);
     const kc = [[EN ? 'Biggest fall' : 'Största fall', pct(ser.dd.v, 1), 'down'], ...(ratio ? [[EN ? 'Vs the market' : 'Mot börsen', `${bn(ratio, 1)}×`, ratio >= 1.3 ? 'warn' : 'up']] : []), ...(stt?.worst ? [[EN ? 'Worst day' : 'Sämsta dag', pct(stt.worst.v, 1), 'down']] : [])];
     const ke = $('#r6-kchips'); if (ke) ke.innerHTML = kc.map(([k, v, c]) => `<div class="tile"><span>${esc(k)}</span><b class="num" style="color:var(--${c})">${esc(v)}</b></div>`).join('');
     if (ratio >= 1.3) three.push({ p: 3, c: 'warn', ic: 'line', t: EN ? 'Moves more than the market' : 'Svänger mer än börsen', s: EN ? `${bn(ratio, 1)} times as much as ${idxName} last year` : `${bn(ratio, 1)} gånger så mycket som ${idxName} senaste året` });
