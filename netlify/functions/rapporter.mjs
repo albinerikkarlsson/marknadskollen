@@ -25,7 +25,7 @@ export default async (req) => {
       const r = buildReports(d);
       if (r.ar.length || r.kvartal.length) return cached({ sym, ...r, kalla: 'Yahoo Finance', hamtad: new Date().toISOString() }, 12 * 3600);
       const res = d?.timeseries?.result || []; const ex = res.find((x) => Object.keys(x).some((k) => k !== 'meta' && k !== 'timestamp')) || res[0];
-      fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: tomt svar (${res.length} serier) ${JSON.stringify(ex || d).slice(0, 600)}`);
+      fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: tomt svar (${res.length} serier) med data: ${res.filter((x) => (x[x.meta?.type?.[0]] || []).some(Boolean)).map((x) => x.meta.type[0]).join(',')}`);
       break;
     } catch (e) { fel.push(`${w.host.slice(8, 14)}${w.withCrumb ? '+crumb' : ''}: ${String(e?.message || e).slice(0, 200)}`); }
   }
