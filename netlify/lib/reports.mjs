@@ -7,15 +7,18 @@ export const FIELDS = {
   omsTillg: 'CurrentAssets', kortSkuld: 'CurrentLiabilities',
   kassaflode: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', utd: 'CashDividendsPaid', aktier: 'DilutedAverageShares',
   // Reserver när källan saknar utspädd vinst per aktie eller antal aktier
-  epsB: 'BasicEPS', aktierB: 'BasicAverageShares', aktierN: 'OrdinarySharesNumber'
+  epsB: 'BasicEPS', aktierB: 'BasicAverageShares', aktierN: 'OrdinarySharesNumber', omsB: 'OperatingRevenue'
 };
 // Poster som är saldon (balansräkning). Övriga är flöden och kan summeras över fyra kvartal.
 export const BALANCE = new Set(['tillg', 'ek', 'skuld', 'kassa', 'omsTillg', 'kortSkuld', 'aktierN']);
 
-export function typesParam() {
+export function typesParam() { return typesList().join(','); }
+export function typesList() {
   const t = Object.values(FIELDS);
-  return [...t.map((x) => 'annual' + x), ...t.map((x) => 'quarterly' + x), ...t.map((x) => 'trailing' + x)].join(',');
+  return [...t.map((x) => 'annual' + x), ...t.map((x) => 'quarterly' + x), ...t.map((x) => 'trailing' + x)];
 }
+// Yahoo släpper tyst serier när en fråga har för många typer, så de delas upp i mindre frågor
+export function typesBatches(size = 12) { const l = typesList(); const out = []; for (let i = 0; i < l.length; i += size) out.push(l.slice(i, i + size).join(',')); return out; }
 
 export function buildReports(json) {
   const res = json?.timeseries?.result || [];
@@ -33,10 +36,11 @@ export function buildReports(json) {
       (by[m[1]][x.asOfDate] ||= {})[key[m[2]]] = v;
     }
   }
-  const rows = (o) => Object.keys(o).sort().map((d) => ({ datum: d, ...Object.fromEntries(Object.keys(FIELDS).map((k) => [k, o[d][k] ?? null])) }));
+  for (const per of Object.values(by)) for (const r of Object.values(per)) { if (r.oms == null && r.omsB != null) r.oms = r.omsB; delete r.omsB; }
+  const rows = (o) => Object.keys(o).sort().map((d) => ({ datum: d, ...Object.fromEntries(Object.keys(FIELDS).filter((k) => k !== 'omsB').map((k) => [k, o[d][k] ?? null])) }));
   // Perioder utan försäljning är ofullständiga i källan och visas inte
-  const ar = rows(by.annual).filter((r) => r.oms != null).slice(-5);
-  const kvartal = rows(by.quarterly).filter((r) => r.oms != null).slice(-8);
+  const ar = rows(by.annual).filter((r) => r.oms != null || r.netto != null).slice(-5);
+  const kvartal = rows(by.quarterly).filter((r) => r.oms != null || r.netto != null).slice(-8);
   // Senaste 12 månaderna: Yahoos egen siffra i första hand, annars summan av fyra kvartal i följd
   const tDates = Object.keys(by.trailing).sort();
   const tLast = tDates.length ? by.trailing[tDates[tDates.length - 1]] : {};
@@ -44,6 +48,7 @@ export function buildReports(json) {
   const consecutive = last4.length === 4 && last4.every((q, i) => i === 0 || monthsBetween(last4[i - 1].datum, q.datum) === 3);
   const ttm = { datum: kvartal.length ? kvartal[kvartal.length - 1].datum : (tDates[tDates.length - 1] || null) };
   for (const k of Object.keys(FIELDS)) {
+    if (k === 'omsB') continue;
     if (BALANCE.has(k)) { ttm[k] = kvartal.length ? kvartal[kvartal.length - 1][k] : null; continue; }
     // Antal aktier: senaste kvartalet, eller kvartalet innan om det senaste saknas i källan
     if (k === 'aktier' || k === 'aktierB') { ttm[k] = [...kvartal].reverse().slice(0, 2).find((q) => q[k] != null)?.[k] ?? null; continue; }
