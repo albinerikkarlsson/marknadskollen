@@ -1,0 +1,13 @@
+name: fi-test
+on: push
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: FI autocomplete
+        run: |
+          time curl -sS -m 30 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" "https://marknadssok.fi.se/Publiceringsklient/sv-SE/AutoComplete/H%C3%A4mtaAutoCompleteListaFull?sokfunktion=Insyn&falt=Utgivare&sokterm=Volvo" | head -c 300 || echo FAIL
+      - name: FI export
+        run: |
+          time curl -sS -m 60 -o x.bin -w "%{http_code} %{size_download}\n" -A "Mozilla/5.0 Chrome/131.0" "https://marknadssok.fi.se/Publiceringsklient/sv-SE/Search/Search?SearchFunctionType=Insyn&Publiceringsdatum.From=2026-11-01&Publiceringsdatum.To=2026-12-12&button=export" || echo FAIL
+          file x.bin; head -c 200 x.bin | xxd | head -5
