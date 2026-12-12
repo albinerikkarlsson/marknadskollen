@@ -40,9 +40,9 @@ async function getSession(force = false) {
 }
 
 // GET mot Yahoo. withCrumb: lägg till cookie och crumb (krävs för quote/quoteSummary).
-export async function yahoo(path, params = {}, { withCrumb = false, timeoutMs = 8000, body = null } = {}) {
+export async function yahoo(path, params = {}, { withCrumb = false, timeoutMs = 8000, body = null, host = HOST } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const url = new URL(HOST + path);
+    const url = new URL(host + path);
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     const headers = { 'user-agent': UA, accept: 'application/json' };
     if (withCrumb) {
