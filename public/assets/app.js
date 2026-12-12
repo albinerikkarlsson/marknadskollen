@@ -5718,7 +5718,14 @@ async function rest(path, { method = 'GET', body, prefer } = {}) {
 }
 const tableMissing = (e) => e?.status === 404 || e?.code === 'PGRST205' || e?.code === '42P01' || e?.code === 'PGRST106';
 // Kontot är facit. Första gången på en enhet slås den lokala listan ihop med kontots.
+// Välkomstmejl via Customer.io: en gång per konto och webbläsare, när kontot är bekräftat
+async function cioHello() {
+  try { const id = ACC.user?.id; if (!id || localStorage.getItem('mk-cio-' + id)) return; const t = await token(); if (!t) return;
+    const r = await fetch('/api/valkommen', { method: 'POST', headers: { authorization: 'Bearer ' + t } }); const j = await r.json().catch(() => ({}));
+    if (j.ok) localStorage.setItem('mk-cio-' + id, '1'); } catch { /* försöker igen nästa gång */ }
+}
 async function loadCloud() {
+  cioHello();
   let d = null; let migrate = false;
   try {
     const rows = await rest(`anvandardata?select=data,veckobrev&user_id=eq.${encodeURIComponent(ACC.user.id)}`);
