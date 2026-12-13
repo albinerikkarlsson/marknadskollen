@@ -229,7 +229,7 @@ const DEFAULT_NAMES = { AAPL: 'Apple', MSFT: 'Microsoft', NVDA: 'Nvidia', TSLA: 
 const readLS = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
 const KKEY = 'mk-koll'; // val för insyns- och blankningslarm och vad man redan sett
 // Varje del sparas för sig. Bara det som ändrats i just den här fliken skickas, så en äldre flik eller enhet kan aldrig skriva över något den inte själv ändrat.
-const PRKEY = 'mk-profil'; // profilsidan: färg, ISK-belopp, dagens portföljbrev, Riskvakten, tema och språk
+const PRKEY = 'mk-profil'; // profilsidan: färg, dagens portföljbrev, Riskvakten, tema och språk
 const FIELD = { [PRKEY]: 'profil', [WKEY]: 'bevakning', 'mk-larm': 'larm', 'mk-portfolj': 'portfolj', 'mk-ova': 'ova', 'mk-koll': 'koll', 'mk-anteckningar': 'anteckningar', 'mk-ritningar': 'ritningar' };
 const DIRTY = new Set();
 // Senaste version av varje del som den här fliken vet att kontot har. Används för att räkna ut vad man själv ändrat.
@@ -2255,7 +2255,7 @@ async function mountBolag(sym) {
     el.querySelectorAll('[data-btab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.btab === k)));
     const u = new URL(location.href); if (k === 'oversikt') u.searchParams.delete('flik'); else u.searchParams.set('flik', k);
     history.replaceState(history.state, '', u.pathname + u.search);
-    const panel = $('#b-panel'); panel.innerHTML = '';
+    const panel = $('#b-panel'); panel.innerHTML = ''; panel.classList.toggle('r-dense', k === 'risk');
     ({ oversikt: bOversikt, kurs: bKurs, dagen: bDagen, risk: bRisk, rapporter: bRapporter, insyn: bInsyn, kalender: bKalender, nyheter: bNyheter, om: bOm })[k](panel, ctx);
   };
   ctx.go = (k) => { show(k); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -3956,7 +3956,6 @@ const ORD = {
   'Sedan köp': 'Hur mycket portföljen är värd nu jämfört med det du satt in, i kronor och procent. Sålda aktier och utdelningar räknas inte med.',
   'Väntad utdelning': 'Vad dina aktier väntas dela ut det kommande året om bolagen betalar samma som senast, omräknat till kronor med dagens växelkurs. Utländsk källskatt är inte avdragen.',
   'Dagar att täcka': 'Hur många dagars normal handel det skulle ta för alla som blankat att köpa tillbaka sina aktier. Ett högt tal betyder att kursen kan stiga snabbt om många vill täcka samtidigt.',
-  'ISK-skatt': 'På investeringssparkonto och kapitalförsäkring betalar du en schablonskatt varje år i stället för skatt på vinst. Från 2026 är de första 300 000 kronorna, räknat på alla dina konton tillsammans, skattefria.',
   'Riskvakten': 'Säger till när något ändras i aktier du äger eller bevakar: riskkollen, insynsaffärer, blankning, rapporter och utdelningar. Den beskriver vad som hänt, aldrig vad du ska göra.',
   'Mot OMXS30': 'Hur din tidsviktade avkastning sedan första köpet står sig mot Stockholmsbörsens 30 största bolag (OMXS30) under samma tid, i procentenheter. I diagrammet ser du också vad pengarna hade varit värda i kronor om du satt in dem i OMXS30 samma dagar. Indexet räknas utan utdelningar.',
   'Tidsviktad avkastning': 'Avkastningen räknad dag för dag utan dina insättningar, så att nya köp inte ser ut som vinst. Det är samma sätt som fonder redovisar sin avkastning på. Per år visas när du har minst ett års historik.',
@@ -4688,39 +4687,6 @@ function ddPanelHTML() {
     <div class="chips p-bors" id="dd-bors"></div></div>
   <div id="dd-body">${loading('Räknar på din dag …')}</div>`;
 }
-/* ================= ISK-skattekollen =================
-   Schablonskatt på ISK och kapitalförsäkring. Skattefri nivå och schablonränta per inkomstår (statslåneräntan 30 nov året innan + 1 procentenhet).
-   Källor: Skatteverket, Riksgälden. Uppdateras när statslåneräntan för nästa år är fastställd. */
-const ISK_REG = { 2025: { fri: 150000, ranta: 2.96 }, 2026: { fri: 300000, ranta: 3.55 } };
-const iskYear = () => { const y = new Date().getFullYear(); const yr = ISK_REG[y] ? y : Math.max(...Object.keys(ISK_REG).map(Number)); return { y, yr, ...ISK_REG[yr] }; };
-function iskCalc(belopp) { const R = iskYear(); const skattas = Math.max(0, belopp - R.fri); const intakt = skattas * R.ranta / 100; return { ...R, belopp, skattas, intakt, skatt: intakt * 0.3 }; }
-function drawIsk(pd) {
-  const el = $('#pf-isk'); if (!el) return;
-  const egen = Number(getProfil().isk); const harEgen = Number.isFinite(egen) && egen >= 0 && getProfil().isk != null;
-  const fran = pd?.tot ? Math.round(pd.tot) : null;
-  const bel = harEgen ? egen : fran;
-  if (bel == null) { el.innerHTML = `<p class="b-note">${EN ? 'Prices are missing, write the amount yourself below.' : 'Kurserna saknas. Skriv beloppet själv nedan.'}</p>${iskForm(null, false)}`; return; }
-  const r = iskCalc(bel); const k = (v) => `${nf(Math.round(v), 0)} kr`;
-  const friDel = Math.min(bel, r.fri); const w = bel > 0 ? (friDel / bel) * 100 : 100;
-  el.innerHTML = `<div class="isk">
-    <div class="isk-l">
-      <div class="isk-big"><b class="num">${k(r.skatt)}</b><span class="small muted">${r.skatt >= 1 ? `${EN ? 'about' : 'ungefär'} ${k(r.skatt / 12)} ${EN ? 'per month' : 'i månaden'}` : (EN ? `No tax: under ${k(r.fri)}` : `Ingen skatt: under ${k(r.fri)}`)}</span></div>
-      <div class="isk-bar" aria-hidden="true"><i style="width:${w.toFixed(1)}%"></i><i class="t" style="width:${(100 - w).toFixed(1)}%"></i></div>
-      <div class="isk-bl small"><span><i class="d up-bg"></i>${EN ? 'Tax free' : 'Skattefritt'} ${k(friDel)}</span>${r.skattas > 0 ? `<span><i class="d acc-bg"></i>${EN ? 'Taxed' : 'Beskattas'} ${k(r.skattas)}</span>` : ''}</div>
-      <div class="b-kv"><span>${EN ? 'Total on ISK and endowment insurance' : 'Totalt på ISK och kapitalförsäkring'}</span><b class="num">${k(bel)}</b></div>
-      <div class="b-kv"><span>${EN ? 'Tax free amount' : 'Skattefri nivå'} ${r.yr}</span><b class="num">${k(r.fri)}</b></div>
-      <div class="b-kv"><span>${EN ? 'Standard income' : 'Schablonintäkt'} (${nf(r.ranta, 2)} % ${EN ? 'of' : 'av'} ${k(r.skattas)})</span><b class="num">${k(r.intakt)}</b></div>
-      <div class="b-kv"><span>${EN ? 'Tax, 30 % of the standard income' : 'Skatt, 30 % av schablonintäkten'}</span><b class="num">${k(r.skatt)}</b></div>
-    </div>
-    <div class="isk-r">${iskForm(bel, harEgen, fran)}
-      <p class="b-src">${r.yr !== r.y ? (EN ? `The rate for ${r.y} is not set yet, the figures use ${r.yr}. ` : `Skatten för ${r.y} är inte fastställd än, siffrorna gäller ${r.yr}. `) : ''}${EN ? 'The Swedish Tax Agency uses the average of the value at the start of each quarter plus deposits during the year, so the final tax can differ. The tax free amount applies to all your ISK and endowment insurance together. Not tax advice.' : 'Skatteverket räknar på ett snitt av värdet vid varje kvartals början plus det du sätter in under året, så den slutliga skatten kan bli en annan. Den skattefria nivån gäller alla dina ISK och kapitalförsäkringar tillsammans. Ingen skatterådgivning.'}</p></div>
-  </div>`;
-}
-const iskForm = (bel, harEgen, fran) => `<label class="field isk-in"><span>${EN ? 'Total on ISK and endowment insurance, all banks' : 'Totalt på ISK och kapitalförsäkring, alla banker'}</span><span class="isk-inp"><input type="text" inputmode="numeric" data-isk value="${bel != null ? nf(Math.round(bel), 0) : ''}" aria-label="${EN ? 'Amount in SEK' : 'Belopp i kronor'}"><span class="muted">kr</span></span></label>
-  <div class="chips isk-ch"><button type="button" class="chip-btn" data-iskfran aria-pressed="${!harEgen}" ${fran == null ? 'disabled' : ''}>${EN ? 'Use my portfolio' : 'Ta från min portfölj'}${fran != null ? ` · ${nf(fran, 0)} kr` : ''}</button></div>
-  <p class="small muted" style="margin:0">${harEgen ? (ACC.user ? (EN ? 'You have written your own amount. It is saved on your account.' : 'Du har skrivit ett eget belopp. Det sparas på ditt konto.') : (EN ? 'You have written your own amount. It is saved in this browser.' : 'Du har skrivit ett eget belopp. Det sparas i den här webbläsaren.')) : (EN ? 'Taken from your portfolio here. Have ISK at other banks or holdings outside ISK? Write the right amount.' : 'Hämtat från portföljen här. Har du ISK hos andra banker, eller innehav som inte ligger på ISK? Skriv rätt belopp.')}</p>`;
-document.addEventListener('change', (e) => { const i = e.target.closest?.('[data-isk]'); if (!i) return; const v = Number(String(i.value).replace(/[^\d]/g, '')); if (!String(i.value).trim()) setProfil({ isk: null }); else if (Number.isFinite(v)) setProfil({ isk: v }); drawIsk(PF_LAST.pd); });
-document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-iskfran]')) return; setProfil({ isk: null }); drawIsk(PF_LAST.pd); });
 const PF_LAST = { pd: null };
 
 function viewPortfolj() {
@@ -4753,7 +4719,6 @@ function viewPortfolj() {
     ${C('c5', `${H(EN ? 'Return per period' : 'Avkastning per period', S(EN ? 'time-weighted, without deposits' : 'tidsviktad, utan insättningar'))}<div id="pf-perf">${loading()}</div>`)}
     ${C('c4', `${H(EN ? 'What made the profit' : 'Vad har gett vinsten', S(EN ? 'since purchase, SEK' : 'sedan köp, kr'))}<div id="pf-contr">${loading()}</div>`)}
     ${C('c3', `${H(EN ? 'Allocation' : 'Fördelning')}<div class="b-segc" role="tablist" aria-label="Fördelning" id="pf-aseg">${[['bransch', 'Bransch'], ['land', 'Land'], ['valuta', 'Valuta'], ['innehav', 'Innehav']].map(([k, t]) => `<button role="tab" type="button" data-pfalloc="${k}" aria-selected="${k === 'bransch'}">${t}</button>`).join('')}</div><div id="pf-alloc">${loading()}</div>`)}
-    ${C('c12', `<div class="b-ch"><h2 class="b-lbl">${EN ? 'ISK tax' : 'ISK-skatt'} ${iskYear().yr}${tip('ISK-skatt')}</h2><span class="small faint">${EN ? 'estimate' : 'uppskattning'}</span></div><div id="pf-isk">${loading()}</div>`)}
     ${C('c12', `${H(EN ? 'Holdings' : 'Innehav', S(EN ? 'Sorted by value · tap to open the company' : 'Sorterat efter värde · tryck för att öppna bolaget'))}<div id="pf-ovtable">${loading('Hämtar kurser …')}</div>`)}
   </div>`)}
   ${P('dagen', ddPanelHTML())}
@@ -5296,7 +5261,7 @@ function mountPortfolj() {
       $('#pf-tot').textContent = '0 kr'; $('#pf-day').textContent = ''; $('#pf-sub').textContent = EN ? 'No purchases yet' : 'Inga köp än';
       $('#pf-sum').innerHTML = statsHTML([['Insatt', '0 kr'], ['Sedan köp', '–'], ['Per år', '–'], ['Riskkoll', '–']]);
       const empty = `<div class="empty">Du har inga köp inlagda än. Gå till <button type="button" class="linkbtn" data-pfgo="kop" data-pffocus="pf-q">Köp och sälj</button> och sök fram aktien du köpte, eller importera en fil från Avanza eller Nordnet.${locked() ? `<div class="chips" style="justify-content:center;margin-top:12px">${demoBtn(EN ? 'Or show an example portfolio' : 'Eller visa en exempelportfölj')}</div>` : ''}</div>`;
-      for (const id of ['#pf-isk', '#pf-tl', '#pf-ins', '#pf-perf', '#pf-contr', '#pf-alloc', '#pf-ovtable', '#pf-htable', '#pf-list', '#pf-risk', '#pf-news', '#pf-week', '#pf-ncount', '#pf-ahead', '#pf-kal', '#pf-utd', '#pf-utdm', '#pf-kalh', '#pf-txn']) { const el = $(id); if (el) el.innerHTML = id === '#pf-ovtable' || id === '#pf-txn' ? empty : `<p class="b-note">${EN ? 'Shown when you have added your first purchase.' : 'Visas när du har lagt in ditt första köp.'}</p>`; }
+      for (const id of ['#pf-tl', '#pf-ins', '#pf-perf', '#pf-contr', '#pf-alloc', '#pf-ovtable', '#pf-htable', '#pf-list', '#pf-risk', '#pf-news', '#pf-week', '#pf-ncount', '#pf-ahead', '#pf-kal', '#pf-utd', '#pf-utdm', '#pf-kalh', '#pf-txn']) { const el = $(id); if (el) el.innerHTML = id === '#pf-ovtable' || id === '#pf-txn' ? empty : `<p class="b-note">${EN ? 'Shown when you have added your first purchase.' : 'Visas när du har lagt in ditt första köp.'}</p>`; }
       $('#pf-side').innerHTML = ''; $('#pf-nchips').innerHTML = ''; $('#pf-txn-s').textContent = ''; $('#pf-utdtot').textContent = '';
       if (panelOpen('dagen')) { loaded.dagen = true; mountDinDag(); }
       return;
@@ -5428,7 +5393,7 @@ function mountPortfolj() {
       paintStats();
     });
     drawKalender();
-    PF_LAST.pd = pd; drawIsk(pd);
+    PF_LAST.pd = pd;
     timeline();
     if (pfTab() === 'risk') drawRisk(); if (panelOpen('dagen')) { loaded.dagen = true; mountDinDag(); } if (panelOpen('nyheter')) { loaded.news = true; loadNews(); }
   };

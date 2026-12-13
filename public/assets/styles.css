@@ -1512,12 +1512,12 @@ a.p-wf:hover { background: var(--surface); }
 #b-panel .b-card.c3 .b-rk .b-gauge { width: 84px; min-width: 84px; }
 .r-kv2 .b-kv b { white-space: nowrap; }
 /* Tätare riskanalys: mer syns utan att scrolla */
-#b-panel:has(.r-top) { gap: 8px; }
-#b-panel:has(.r-top) .b-grid { gap: 8px; }
-#b-panel:has(.r-top) .b-card { padding: 10px 12px; gap: 6px; }
-#b-panel:has(.r-top) .b-sec { margin-top: 2px; padding-top: 8px; }
-#b-panel:has(.r-top) .b-sec h2 { font-size: 14px; }
-#b-panel:has(.r-top) .b-kv { padding: 4px 0; font-size: 12px; }
+#b-panel.r-dense { gap: 8px; }
+#b-panel.r-dense .b-grid { gap: 8px; }
+#b-panel.r-dense .b-card { padding: 10px 12px; gap: 6px; }
+#b-panel.r-dense .b-sec { margin-top: 2px; padding-top: 8px; }
+#b-panel.r-dense .b-sec h2 { font-size: 14px; }
+#b-panel.r-dense .b-kv { padding: 4px 0; font-size: 12px; }
 .r-top .r-part { padding: 3.5px 0; }
 .r-top .r-near { padding: 5px 0; gap: 2px; }
 .r-top .r-sum { font-size: 11.5px; line-height: 1.35; }
@@ -2815,22 +2815,6 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
 .m-theme { flex-wrap: wrap; }
 .m-theme .theme-switch { margin-left: auto; }
 @media (max-width: 380px) { .m-theme .theme-switch { margin-left: 0; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); } }
-/* ISK-skattekollen */
-.isk { display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px; align-items: start; }
-.isk-big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.isk-big b { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
-.isk-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--chip); margin: 14px 0 8px; }
-.isk-bar i { display: block; height: 100%; background: var(--up); opacity: .75; }
-.isk-bar i.t { background: var(--acc); opacity: 1; }
-.isk-bl { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--muted); margin-bottom: 8px; }
-.isk-bl .d { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
-.up-bg { background: var(--up); } .acc-bg { background: var(--acc); }
-.isk-r { display: flex; flex-direction: column; gap: 10px; }
-.isk-in { display: flex; flex-direction: column; gap: 6px; }
-.isk-inp { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--acc-line); background: var(--chip); }
-.isk-inp input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: 600 16px 'Onest', sans-serif; font-variant-numeric: tabular-nums; outline: none; }
-.isk-ch { margin: 0; }
-@media (max-width: 760px) { .isk { grid-template-columns: 1fr; gap: 16px; } .isk-big b { font-size: 26px; } }
 .rep-say { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--chip); border: 1px solid var(--line-soft); color: var(--ink); font-size: 14px; line-height: 1.5; }
 /* Riskvakten på Översikt */
 .a2-vakt { margin-top: 16px; }
@@ -2947,14 +2931,6 @@ body:not(.landing)::before { content: ''; position: fixed; inset: 0; z-index: -1
   .p-tl .chart-head { gap: 4px 12px !important; font-size: 12.5px !important; }
   .p-tl .chart-head * { font-size: 12.5px !important; }
   .p-tl .chart-head .num, .p-tl .chart-head b { white-space: nowrap; }
-  /* ISK-skattekollen tätare */
-  .isk { gap: 12px !important; }
-  .isk-big b { font-size: 24px !important; }
-  .isk-bar { margin: 10px 0 6px !important; }
-  .isk .b-kv { padding: 6px 0 !important; font-size: 13px !important; }
-  .isk-r { gap: 8px !important; }
-  .isk-r .small, .isk-r .b-src { font-size: 11.5px !important; line-height: 1.45; }
-  .isk-inp { height: 40px !important; }
 
   /* Världen */
   .w-globe { height: 290px !important; }
@@ -3466,11 +3442,12 @@ html[data-theme=light] .b2-logo{box-shadow:0 0 0 1px rgba(30,32,40,0.12)}
 /* ================= Kursdiagrammet (kchart.js) ================= */
 .kc { --kc-bg: var(--card-solid, var(--bg)); --kc-up: var(--up); --kc-dn: var(--down); color: var(--ink); position: relative; outline: none; }
 .kc-top { display: flex; justify-content: space-between; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 8px; }
-.kc-read { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.kc-read { display: flex; align-items: baseline; gap: 10px; flex-wrap: nowrap; min-width: 0; flex: 1 1 280px; height: 28px; overflow: hidden; white-space: nowrap; contain: layout paint; }
 .kc-read .kc-px { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .kc-lite .kc-read .kc-px { font-size: 16px; }
 .kc-chg { font-size: 13px; font-weight: 600; } .kc-chg.up { color: var(--up); } .kc-chg.down { color: var(--down); }
-.kc-when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kc-when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kc-read .kc-px, .kc-chg { flex: none; }
 .kc-ctrl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .kc-dd { position: relative; }
 .kc-btn, .kc-ib { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--chip, transparent); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -3562,7 +3539,7 @@ html[data-theme=light] .kc-menu { box-shadow: 0 18px 40px rgba(30,32,40,.16); }
 .kc-state:empty { display: none; }
 .kc-load { font-size: 13px; color: var(--muted); }
 .kc-err { margin: 0; font-size: 13px; color: var(--muted); background: var(--kc-bg); padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); }
-.kc-plot:has(.kc-state:not(:empty)) .kc-svg { min-height: 250px; }
+.kc-plot.kc-busy .kc-svg { min-height: 250px; }
 .kc-pane { border-top: 1px solid var(--line); }
 .kc-pane svg { display: block; overflow: visible; }
 .kc-ph { display: flex; align-items: center; gap: 10px; padding: 6px 0 0; font-size: 12px; }
@@ -3634,3 +3611,14 @@ html[data-theme=light] .kc-menu { box-shadow: 0 18px 40px rgba(30,32,40,.16); }
 .tl-t b { font-size: 13.5px; font-weight: 600; }
 .tl-t span { font-size: 12px; color: var(--muted); }
 @media (max-width: 760px) { .tl-i { grid-template-columns: 74px 12px minmax(0,1fr); gap: 8px; } }
+
+.up-bg { background: var(--up); } .acc-bg { background: var(--acc); }
+
+/* Hårkorset i ett eget lager, så att diagrammet inte ritas om när musen rör sig */
+.kc-ovl { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout paint; }
+.kc-ovl .kc-vl, .kc-ovl .kc-hl, .kc-ovl .kc-yl { position: absolute; left: 0; top: 0; will-change: transform; }
+.kc-vl { width: 0; border-left: 1px dashed rgba(var(--wt), .4); }
+.kc-hl { height: 0; border-top: 1px dashed rgba(var(--wt), .4); }
+.kc-yl { height: 20px; margin-top: -10px; border-radius: 4px; background: #2A2F38; color: #fff; font-size: 11.5px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+html[data-theme=light] .kc-yl { background: #3B3E46; }
+.kc-plot { contain: layout; }

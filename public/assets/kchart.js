@@ -147,12 +147,14 @@ async function load(sym, api) {
 export function mountChart(root, o) {
   const EN = !!o.EN; const pro = o.mode === 'pro';
   const T = (sv, en) => (EN ? en : sv);
-  const nf = (v, d) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString(EN ? 'en-GB' : 'sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  // Talformat skapas en gång per antal decimaler. toLocaleString med inställningar är långsamt när det körs vid varje musrörelse.
+  const NFC = new Map(); const nf = (v, d) => { if (v == null || !Number.isFinite(v)) return '–'; let f = NFC.get(d); if (!f) { f = new Intl.NumberFormat(EN ? 'en-GB' : 'sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d }); NFC.set(d, f); } return f.format(v); };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const U = o.unit || '';
-  const pkey = pro ? 'kd' : 'kdl';
+  // Ny nyckel: alla börjar utan indikatorer, även de som provade diagrammet innan
+  const pkey = pro ? 'kd2' : 'kdl2';
   const saved = { ...(o.getPrefs?.()?.[pkey] || {}) };
-  const defInd = pro ? { sma2: true, sma3: true, vol: true, rsi: true, macd: true } : { sma2: false, sma3: false };
+  const defInd = {};
   const st = {
     per: PER.some((p) => p.k === saved.per) ? saved.per : '1Y', resBy: saved.resBy || {}, type: saved.type === 'bars' ? 'bars' : 'line',
     ind: saved.ind && typeof saved.ind === 'object' ? saved.ind : defInd, par: saved.par || {}, ev: saved.ev || { salj: true, kop: true, blank: true, opt: false, utd: true },
@@ -188,7 +190,7 @@ export function mountChart(root, o) {
         <div class="kc-plot"><svg class="kc-svg" role="img" aria-label="${T('Kursdiagram', 'Price chart')}"><defs><clipPath id="${(root.id || 'kc') + '-clip'}"><rect class="kc-cliprect" x="0" y="0" width="10" height="10"/></clipPath></defs>
           <g class="kc-base"></g><g class="kc-main" clip-path="url(#${(root.id || 'kc') + '-clip'})"></g><g class="kc-draw" clip-path="url(#${(root.id || 'kc') + '-clip'})"></g><g class="kc-ev"></g><g class="kc-tag"></g><g class="kc-x"></g>
           <rect class="kc-hit kc-hit-plot" fill="transparent"/><rect class="kc-hit kc-hit-y" fill="transparent"><title>${T('Dra upp eller ner för att sträcka höjden. Dubbelklicka för automatisk höjd.', 'Drag up or down to stretch. Double-click for auto.')}</title></rect><rect class="kc-hit kc-hit-x" fill="transparent"><title>${T('Dra åt sidan för fler eller färre staplar. Dubbelklicka för hela perioden.', 'Drag sideways for more or fewer bars. Double-click for the whole period.')}</title></rect>
-        </svg><div class="kc-tip" hidden></div><input class="kc-textin" type="text" maxlength="60" hidden aria-label="${T('Text i diagrammet', 'Text in the chart')}"><div class="kc-state"></div></div>
+        </svg><div class="kc-ovl" aria-hidden="true" hidden><i class="kc-vl"></i><i class="kc-hl"></i><b class="kc-yl num"></b></div><div class="kc-tip" hidden></div><input class="kc-textin" type="text" maxlength="60" hidden aria-label="${T('Text i diagrammet', 'Text in the chart')}"><div class="kc-state"></div></div>
         <div class="kc-panes"></div>
       </div>
     </div>
@@ -221,11 +223,12 @@ export function mountChart(root, o) {
     s.hasVol = s.v.some((x) => x > 0);
     return s;
   }
+  const setState = (h) => { stateEl.innerHTML = h; $('.kc-plot').classList.toggle('kc-busy', !!h); };
   async function fetchRes() {
     const r = res(); loadingRes = r; err = null;
-    if (!S || S.r !== r) stateEl.innerHTML = `<span class="kc-load">${T('Hämtar kurser …', 'Loading prices …')}</span>`;
-    try { const j = await load(o.sym, RES[r].api); if (loadingRes !== r) return; S = build(j, r); stateEl.innerHTML = ''; }
-    catch (e) { if (loadingRes !== r) return; err = e; S = null; stateEl.innerHTML = `<p class="kc-err">${T('Kurserna kunde inte hämtas just nu. Försök igen om en stund.', 'Prices could not be loaded right now. Try again shortly.')}</p>`; }
+    if (!S || S.r !== r) setState(`<span class="kc-load">${T('Hämtar kurser …', 'Loading prices …')}</span>`);
+    try { const j = await load(o.sym, RES[r].api); if (loadingRes !== r) return; S = build(j, r); setState(''); }
+    catch (e) { if (loadingRes !== r) return; err = e; S = null; setState(`<p class="kc-err">${T('Kurserna kunde inte hämtas just nu. Försök igen om en stund.', 'Prices could not be loaded right now. Try again shortly.')}</p>`); }
     draw();
   }
   const ind = (k) => { const par = parOf(k); const key = k + ':' + par.join(','); return (S.calc[key] ||= calc(k, par, S)); };
@@ -268,8 +271,8 @@ export function mountChart(root, o) {
   const pfmt = (v) => nf(v, Math.abs(v) < 10 ? 3 : Math.abs(v) < 1000 ? 2 : 1);
 
   // ---------- Ritning ----------
-  function draw() {
-    renderControls();
+  function draw(quick) {
+    if (!quick) renderControls(); ovl.hidden = true; lastI = -1;
     if (!S) { gBase.innerHTML = gMain.innerHTML = gDraw.innerHTML = gEv.innerHTML = gTag.innerHTML = gX.innerHTML = ''; $('.kc-panes').innerHTML = ''; return; }
     dims.W = Math.max(320, $('.kc-plot').clientWidth || 600);
     G = geo(); const { g0, g1, n, W, H, X, Y, lo, hi } = G;
@@ -488,17 +491,20 @@ export function mountChart(root, o) {
   const atPoint = (e) => { const [x, y] = svgXY(e); const fi = Math.max(0, Math.min(S.t.length - 1, Math.round(G.I(Math.min(x, G.W))))); let v = G.P(y);
     if (st.magnet && pro && TOOLS[st.tool].n !== 0) { const c = [S.o[fi], S.h[fi], S.l[fi], S.c[fi]]; const near = c.reduce((a, b) => (Math.abs(G.Y(b) - y) < Math.abs(G.Y(a) - y) ? b : a)); if (Math.abs(G.Y(near) - y) < 30) v = near; }
     return { x, y, i: fi, t: TOOLS[st.tool].n !== 0 && pro ? tOf(G.I(Math.min(x, G.W))) : S.t[fi], v }; };
-  let raf = 0; let lastE = null;
+  let raf = 0; let lastE = null; let lastI = -1;
+  const ovl = $('.kc-ovl'), vl = $('.kc-vl'), hl = $('.kc-hl'), yl = $('.kc-yl');
   const cross = () => { raf = 0; const e = lastE; if (!e || !S) return;
     const p = atPoint(e); if (p.x > G.W || p.y > G.H || p.x < 0 || p.y < 0) { hideCross(); return; }
     st.hover = p; const x = G.X(p.i).toFixed(1); const y = p.y.toFixed(1);
-    let c = svg.querySelector('.kc-cross'); if (!c) { c = document.createElementNS(NS, 'g'); c.setAttribute('class', 'kc-cross'); svg.insertBefore(c, svg.querySelector('.kc-hit')); }
-    c.innerHTML = `<line x1="${x}" x2="${x}" y1="0" y2="${G.H}"/><line x1="0" x2="${G.W}" y1="${y}" y2="${y}"/><rect x="${G.W + 2}" y="${(p.y - 10).toFixed(1)}" width="${AXW - 4}" height="20" rx="4"/><text x="${G.W + AXW / 2}" y="${(p.y + 4).toFixed(1)}" text-anchor="middle">${pfmt(p.v)}</text>`;
-    root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
-    readout(p.i);
+    // Hårkorset ligger i ett eget lager ovanpå och flyttas bara, så att diagrammet under inte ritas om
+    if (ovl.hidden) { ovl.hidden = false; vl.style.height = G.H + 'px'; hl.style.width = G.W + 'px'; yl.style.left = (G.W + 2) + 'px'; yl.style.width = (AXW - 4) + 'px'; }
+    vl.style.transform = `translateX(${x}px)`; hl.style.transform = yl.style.transform = `translateY(${y}px)`; yl.textContent = pfmt(p.v);
+    if (p.i !== lastI) { lastI = p.i;
+      root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
+      readout(p.i); }
     const evs = evAt.get(p.i); if (evs?.length) { tip.hidden = false; tip.innerHTML = evs.map((ev) => `<div><b style="color:${EVK[ev.k].col}">${esc(ev.text)}</b>${ev.sub ? `<span>${esc(ev.sub)}</span>` : ''}</div>`).join(''); const left = +x > G.W - 260 ? +x - 250 : +x + 14; tip.style.left = left + 'px'; tip.style.top = '8px'; } else tip.hidden = true;
     if (pro && (st.pending.length || st.drag)) drawDrawings(); };
-  const hideCross = () => { st.hover = null; svg.querySelector('.kc-cross')?.remove(); tip.hidden = true; root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', -10); l.setAttribute('x2', -10); }); if (S) readout(null); if (st.pending.length) drawDrawings(); };
+  const hideCross = () => { st.hover = null; lastI = -1; ovl.hidden = true; tip.hidden = true; root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', -10); l.setAttribute('x2', -10); }); if (S) readout(null); if (st.pending.length) drawDrawings(); };
   let moveDr = null;
   svg.addEventListener('pointermove', (e) => {
     if (!S) return;
@@ -513,7 +519,7 @@ export function mountChart(root, o) {
     lastE = e; if (!raf) raf = requestAnimationFrame(cross);
   });
   svg.addEventListener('pointerleave', () => { if (!st.ax && !moveDr) hideCross(); });
-  let pendingDraw = 0; const schedule = () => { if (!pendingDraw) pendingDraw = requestAnimationFrame(() => { pendingDraw = 0; draw(); }); };
+  let pendingDraw = 0; const schedule = () => { if (!pendingDraw) pendingDraw = requestAnimationFrame(() => { pendingDraw = 0; draw(true); }); };
   svg.addEventListener('pointerdown', (e) => {
     if (!S || e.button > 0) return; const [x, y] = svgXY(e); closeMenus(); if (pro) root.focus({ preventScroll: true });
     if (e.target.classList.contains('kc-hit-y')) { svg.setPointerCapture(e.pointerId); st.ax = { m: 'y', sy: y, s0: st.yAuto ? 1 : st.yScale, sh0: st.yAuto ? 0 : st.yShift }; return; }
