@@ -249,8 +249,10 @@ export function mountChart(root, o) {
     const pad = Math.max((hi - lo) * 0.08, hi * 0.002); lo -= pad; hi += pad;
     if (!st.yAuto) { const mid = (lo + hi) / 2 + st.yShift; const half = ((hi - lo) / 2) * st.yScale; lo = mid - half; hi = mid + half; }
     const PT = 12, PB = 12;
-    const X = (i) => (n < 2 ? W / 2 : ((i - g0) / (n - 1)) * (W - 10) + 5); const Y = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
-    const I = (x) => g0 + ((x - 5) / (W - 10)) * (n - 1); const P = (y) => lo + (1 - (y - PT) / (H - PT - PB)) * (hi - lo);
+    // Marginal i kanterna så att första och sista stapeln syns hela
+    const M = Math.max(5, Math.min(16, (W / Math.max(n, 1)) * 0.5));
+    const X = (i) => (n < 2 ? W / 2 : ((i - g0) / (n - 1)) * (W - 2 * M) + M); const Y = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+    const I = (x) => g0 + ((x - M) / (W - 2 * M)) * (n - 1); const P = (y) => lo + (1 - (y - PT) / (H - PT - PB)) * (hi - lo);
     return { N, pa, g0, g1, n, W, H, lo, hi, X, Y, I, P };
   }
   // Tid till plats: bråkdel av stapelindex, så att ritningar hamnar rätt även mellan staplar och när tiden per stapel ändras
