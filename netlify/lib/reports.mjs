@@ -7,10 +7,12 @@ export const FIELDS = {
   omsTillg: 'CurrentAssets', kortSkuld: 'CurrentLiabilities',
   kassaflode: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', utd: 'CashDividendsPaid', aktier: 'DilutedAverageShares',
   // Reserver när källan saknar utspädd vinst per aktie eller antal aktier
-  epsB: 'BasicEPS', aktierB: 'BasicAverageShares', aktierN: 'OrdinarySharesNumber', omsB: 'OperatingRevenue'
+  epsB: 'BasicEPS', aktierB: 'BasicAverageShares', aktierN: 'OrdinarySharesNumber', omsB: 'OperatingRevenue',
+  // För riskkontrollerna: balanserade vinstmedel, alla skulder och långfristiga lån
+  balVinst: 'RetainedEarnings', skulder: 'TotalLiabilitiesNetMinorityInterest', langSkuld: 'LongTermDebt'
 };
 // Poster som är saldon (balansräkning). Övriga är flöden och kan summeras över fyra kvartal.
-export const BALANCE = new Set(['tillg', 'ek', 'skuld', 'kassa', 'omsTillg', 'kortSkuld', 'aktierN']);
+export const BALANCE = new Set(['tillg', 'ek', 'skuld', 'kassa', 'omsTillg', 'kortSkuld', 'aktierN', 'balVinst', 'skulder', 'langSkuld']);
 
 export function typesParam() { return typesList().join(','); }
 export function typesList() {
@@ -62,7 +64,7 @@ export function buildReports(json) {
     if (r.eps == null && r.epsB != null) r.eps = r.epsB;
     const n = r.aktier ?? r.aktierB ?? r.aktierN;
     if (r.eps == null && r.netto != null && n > 0) r.eps = Math.round((r.netto / n) * 100) / 100;
-    delete r.epsB; delete r.aktierB; delete r.aktierN;
+    delete r.epsB; delete r.aktierB;
   }
   const harTtm = Object.keys(FIELDS).some((k) => !BALANCE.has(k) && k !== 'aktier' && ttm[k] != null);
   return { valuta, ar, kvartal, ttm: harTtm ? ttm : null };

@@ -394,7 +394,8 @@ const INT_LAND = { OL: 'Norge', CO: 'Danmark', HE: 'Finland', DE: 'Tyskland', F:
 // Utanför Sverige och USA finns sällan en öppen källa för insynshandel som vi kan hämta. Då säger vi det rakt ut.
 const intlMiss = (sym) => { const land = INT_LAND[String(sym).split('.')[1]]; return `Vi har ingen öppen källa för insynshandel i ${land ? `bolag noterade i ${land}` : 'bolag på den här börsen'} ännu. Bolagets egna pressmeddelanden och börsens register visar ledningens affärer.`; };
 const intlSrc = (d) => d.us ? 'Källa: anmälningar till den amerikanska finansinspektionen SEC (Form 4) och börsernas blankningsrapporter, via Yahoo Finance.' : 'Källa: Yahoo Finance.';
-const tradePill = (t) => `<span class="pill ${t === 'Köp' ? 'up' : t === 'Sälj' ? 'down' : ''}">${esc(t)}</span>`;
+// Optioner i bolagets program visas för sig och räknas inte som köp av aktier
+const tradePill = (t, a) => (a?.option ? '<span class="pill">Option</span>' : `<span class="pill ${t === 'Köp' ? 'up' : t === 'Sälj' ? 'down' : ''}">${esc(t)}</span>`);
 
 function insynRows(list, withBolag) {
   return list.map((a) => `
@@ -404,7 +405,7 @@ function insynRows(list, withBolag) {
         <span style="display:block;font-weight:500">${esc(withBolag ? a.bolag : a.person)}</span>
         <span class="small muted">${esc([withBolag ? a.person : null, a.roll, a.narstaende ? 'närstående' : null, a.program ? 'aktieprogram' : null].filter(Boolean).join(' · '))}</span>
       </span>
-      <span class="stack" style="gap:4px;align-items:flex-end;flex:none">${tradePill(a.typ)}<span class="small num muted">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : ''}</span></span>
+      <span class="stack" style="gap:4px;align-items:flex-end;flex:none">${tradePill(a.typ, a)}<span class="small num muted">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : ''}</span></span>
     </div>`).join('');
 }
 
@@ -420,7 +421,9 @@ function insynHTML(d) {
   return `<div class="statbar" style="padding:0">
       <div class="stat"><span class="small muted">Köp, 12 mån</span><span class="num">${d.kop.antal} st · ${esc(mny(d.kop.varde, d.valuta))}</span></div>
       <div class="stat"><span class="small muted">Sälj, 12 mån</span><span class="num">${d.salj.antal} st · ${esc(mny(d.salj.varde, d.valuta))}</span></div>
+      ${d.optioner?.antal ? `<div class="stat"><span class="small muted">Optioner i program</span><span class="num">${d.optioner.antal} st</span></div>` : ''}
     </div>
+    ${d.optioner?.antal ? '<p class="small faint" style="margin:0">Optioner och aktier i bolagets incitamentsprogram visas för sig och räknas inte som köp av aktier.</p>' : ''}
     <div>${insynRows(list.slice(0, 8), false)}</div>
     <p class="small faint" style="margin:0">Källa: Finansinspektionens insynsregister${safeUrl(d.lank) ? `. <a href="${esc(safeUrl(d.lank))}" target="_blank" rel="noopener noreferrer">Se alla affärer hos FI</a>` : ''}. Värdet är antal gånger pris. Köp och sälj av insynspersoner kan ha många skäl och är inget råd.</p>`;
 }
@@ -1095,7 +1098,7 @@ async function nTodo(all, port) {
   const [kal, fi] = await Promise.all([getKalender(all).catch(() => null), Promise.all(se.map((s) => getFI(s).catch(() => null)))]);
   if (!$('#n-todo')) return;
   const evAll = kal ? events(kal, 0, 21) : []; const ev = [...evAll.filter((e) => owned.has(e.k.sym)), ...evAll.filter((e) => !owned.has(e.k.sym))].slice(0, 4).sort((a, b) => a.dag.localeCompare(b.dag));
-  const trades = fi.flatMap((f, i) => (f?.affarer || []).filter((a) => String(a.datum) >= since && (a.typ === 'Köp' || a.typ === 'Sälj')).map((a) => ({ ...a, sym: se[i] })))
+  const trades = fi.flatMap((f, i) => (f?.affarer || []).filter((a) => String(a.datum) >= since && !a.option && (a.typ === 'Köp' || a.typ === 'Sälj')).map((a) => ({ ...a, sym: se[i] })))
     .sort((a, b) => (b.varde || 0) - (a.varde || 0)).slice(0, Math.max(1, 5 - ev.length));
   const rowEv = (e) => { const d = new Date(e.dag + 'T12:00:00'); const nm = ovName(e.k.sym);
     const t = e.typ === 'rapport' ? (EN ? `${nm} reports` : `${nm} lämnar rapport`) : e.typ === 'ex' ? (EN ? `${nm} ex-dividend date` : `${nm} x-dag`) : (EN ? `${nm} pays dividend` : `${nm} betalar utdelning`);
@@ -2306,7 +2309,7 @@ function bOversikt(panel, ctx) {
   const { s, se, st, get, isEq } = ctx; const seq = isEq;
   const pf = (k) => s.perf?.find((x) => x[0] === k)?.[1] ?? null;
   panel.innerHTML = `<div class="b-grid">
-    ${bCard('c7', `<div class="b-ch"><div class="b-chl">${bLabel(isEq ? 'Aktiekurs' : (EN ? 'Price' : 'Kurs'))}<span class="small num" id="ov-chg"></span></div>${bChartControls(st)}</div><div id="ov-chart">${loading('Hämtar kurser …')}</div><div class="b-foot"><span class="small muted ov-5y" id="ov-5y"></span>${bLink('kurs', 'Större diagram och egna datum')}</div>`)}
+    ${bCard('c7', `<div class="b-ch"><div class="b-chl">${bLabel(isEq ? 'Aktiekurs' : (EN ? 'Price' : 'Kurs'))}</div></div><div id="ov-chart">${loading('Hämtar kurser …')}</div><div class="b-foot"><span class="small muted ov-5y" id="ov-5y"></span>${bLink('kurs', 'Större diagram och egna datum')}</div>`)}
     ${bCard('c3', bRiskMini(s))}
     <div class="c2 b-quick">
       <button type="button" class="b-card b-q" data-bgo="dagen"><span class="b-lbl">Dagen</span><b class="num" id="q-day">–</b><span id="q-spark" class="b-q-sp"></span><span class="b-q-s" id="q-day-s">Hämtar …</span></button>
@@ -2318,16 +2321,12 @@ function bOversikt(panel, ctx) {
     ${bCard('c6', `<div class="b-ch">${bLabel(EN ? 'Price position' : 'Kursläge')}<span class="small faint">${EN ? 'facts, not signals' : 'fakta, inga signaler'}</span></div><div id="ov-kl">${loading()}</div>`)}
     ${bCard('c6', `<div class="b-ch">${bLabel(EN ? 'Time horizon' : 'Tidshorisont')}<button type="button" class="b-more" data-bgo="risk">${EN ? 'See all' : 'Se hela'} →</button></div><div id="ov-hz">${loading()}</div>`)}
     ${seq ? bCard('c12', `<div class="b-ch">${bLabel('Nyckeltal')}${bLink('rapporter', 'Alla nyckeltal')}</div>${bKeyMini(s)}`) : ''}
+    ${isEq ? bCard('c12', `<div class="b-ch">${bLabel(EN ? 'What has happened' : 'Vad har hänt')}<span class="small faint">${EN ? 'last 12 months and what is coming' : 'senaste 12 månaderna och det som väntar'}</span></div><div id="ov-tl">${loading()}</div>`) : ''}
     <aside class="b-card c12 b-scam"><span class="b-scam-i" aria-hidden="true">!</span><span class="b-scam-t"><b>${EN ? 'Is this a scam?' : 'Är det här bluff?'}</b> ${EN ? `Has someone contacted you about ${isEq ? 'this stock' : 'this'} with promises of quick profit? No serious company promises quick profit without risk. Check` : `Har någon kontaktat dig om ${isEq ? 'den här aktien' : 'det här'} med löften om snabb vinst? Ingen seriös aktör lovar snabb vinst utan risk. Kolla`} <a href="https://www.fi.se/sv/vara-register/varningslistan/" target="_blank" rel="noopener noreferrer">${EN ? 'Finansinspektionen\'s warning list' : 'Finansinspektionens varningslista'}</a> ${EN ? 'before you do anything.' : 'innan du gör något.'}</span></aside>
   </div>`;
-  const draw = async () => {
-    const d = await get.px(); const box = $('#ov-chart'); if (!box) return;
-    if (!d || d.error || !d.punkter?.length) { box.innerHTML = bErr(d, 'Det finns inget kursdiagram för det här värdepappret.'); return; }
-    const r = bPriceChart(box, d.punkter, { per: st.per, ma50: st.ma50, ma200: st.ma200, valuta: d.valuta, h: 250 });
-    const c = $('#ov-chg'); if (c && r) { const j = bJump(d.punkter, r.from, r.to); c.textContent = j ? bJumpTxt() : `${pct(r.chg)} ${EN ? 'in the period' : 'under perioden'}`; c.className = `small num ${j ? 'faint' : tone(r.chg)}`; }
-  };
-  bWireChart(panel.querySelector('.c7'), ctx, draw); draw();
+  mountKChart(panel.querySelector('#ov-chart'), ctx, 'lite');
   klFill(ctx); hzMini(ctx);
+  if (isEq) tlFill(panel.querySelector('#ov-tl'), ctx);
   // Fem år mot index: första och sista stängningskursen i samma period
   Promise.all([get.px(), get.idx()]).then(([p, i]) => {
     const el = $('#ov-5y'); const P = p?.punkter || []; const I = i?.punkter || []; if (!el || P.length < 200 || I.length < 200) return;
@@ -2371,7 +2370,7 @@ function bOversikt(panel, ctx) {
     if (!d || d.error) h += d?.intl ? `<p class="b-note">${INT_DOWN}</p>` : fiDownHTML(d).replace('class="muted" style="margin:0"', 'class="b-note"');
     else if (d.saknas || (d.intl && !d.affarer?.length && !d.us)) h += `<p class="b-note">${d.intl ? intlMiss(s.sym) : 'Bolaget finns inte i Finansinspektionens insynsregister.'}</p>`;
     else if (!d.affarer?.length) h += '<p class="b-note">Inga anmälda insynsaffärer de senaste tolv månaderna.</p>';
-    else h += `<div class="b-trades">${d.affarer.slice(0, 4).map((a) => `<div><span class="num faint">${esc(dag(a.datum))}</span><span class="b-ell">${esc(a.person)}<span class="faint"> · ${esc(a.roll || '')}</span></span>${tradePill(a.typ)}<span class="num">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : '–'}</span></div>`).join('')}</div>
+    else h += `<div class="b-trades">${d.affarer.slice(0, 4).map((a) => `<div><span class="num faint">${esc(dag(a.datum))}</span><span class="b-ell">${esc(a.person)}<span class="faint"> · ${esc(a.roll || '')}</span></span>${tradePill(a.typ, a)}<span class="num">${a.varde != null ? esc(mny(a.varde, a.valuta)) : a.volym != null ? esc(nf(a.volym, 0)) + ' st' : '–'}</span></div>`).join('')}</div>
       <div class="b-kv"><span>Köp 12 mån</span><b class="num">${d.kop.antal} st · ${esc(mny(d.kop.varde, d.valuta))}</b></div><div class="b-kv"><span>Sälj 12 mån</span><b class="num">${d.salj.antal} st · ${esc(mny(d.salj.varde, d.valuta))}</b></div>`;
     if (b?.intl) h += b.kort?.andel != null ? `<div class="b-kv"><span>Blankat${tip('Blankning')}</span><b class="num">${esc(pc(b.kort.andel))} ${EN ? 'of free float' : 'av fria aktier'}</b></div>` : '';
     else h += `<div class="b-kv"><span>Blankat${tip('Blankning')}</span><b class="num">${!b || b.error ? '<span class="faint">FI svarar inte</span>' : b.bolag ? `${esc(pc(b.bolag.summa))} · ${b.bolag.positioner.length} ${EN ? 'investors' : 'investerare'}` : (EN ? 'No reported position' : 'Ingen anmäld position')}</b></div>`;
@@ -2391,6 +2390,58 @@ function bKeyMini(s) {
   return `<div class="b-kgrid">${nt.map(([k, v, h]) => `<div><span class="b-mini-k">${esc(k)}${tip(k)}</span><b class="num">${bMiss(v)}</b></div>`).join('')}</div><p class="b-src">Källa: Yahoo Finance, senaste 12 månaderna.</p>`;
 }
 
+/* ---------- Kursdiagrammet (laddas från kchart.js när det behövs) ---------- */
+let KCHART = null;
+const loadKChart = () => (KCHART ||= import(new URL('./kchart.js' + new URL(import.meta.url).search, import.meta.url).href));
+// Insyn och blankning som händelser i diagrammet. Flera affärer samma dag av samma person räknas ihop.
+function kEvents(ins, bl) {
+  const ev = []; const tOf = (d) => Date.parse(String(d).slice(0, 10) + 'T12:00:00Z') / 1000;
+  const groups = new Map();
+  for (const a of ins?.affarer || []) { if (a.typ !== 'Köp' && a.typ !== 'Sälj') continue; const opt = !!a.option; const k = opt ? 'opt' : a.typ === 'Köp' ? 'kop' : 'salj';
+    const key = [a.datum, a.person, k].join('|'); const g = groups.get(key) || { a, k, n: 0, vol: 0, val: 0, cur: a.valuta }; g.n++; g.vol += Number(a.volym ?? a.aktier) || 0; g.val += Number(a.varde) || 0; groups.set(key, g); }
+  for (const g of groups.values()) { const a = g.a; if (!a.datum || !Number.isFinite(tOf(a.datum))) continue;
+    const who = a.person ? `${a.narstaende ? (EN ? 'Closely associated with ' : 'Närstående till ') : ''}${a.person}` : (EN ? 'Insider' : 'Ledningen');
+    const verb = g.k === 'opt' ? (EN ? 'received or bought options' : 'tecknade optioner') : g.k === 'kop' ? (EN ? 'bought' : 'köpte') : (EN ? 'sold' : 'sålde');
+    ev.push({ k: g.k, t: tOf(a.datum), text: `${who} ${verb}${g.vol && g.k !== 'opt' ? ` ${nf(g.vol, 0)} ${EN ? 'shares' : 'aktier'}` : ''}`, sub: [a.roll, g.val ? mny(g.val, g.cur || 'SEK') : '', g.n > 1 ? `${g.n} ${EN ? 'trades' : 'affärer'}` : ''].filter(Boolean).join(' · ') }); }
+  for (const p of bl?.bolag?.positioner || []) if (p.datum) ev.push({ k: 'blank', t: tOf(p.datum), text: `${p.innehavare} ${EN ? 'is short' : 'blankar'} ${pc(p.procent)}`, sub: EN ? 'Latest change in position, Finansinspektionen' : 'Senast ändrad position enligt Finansinspektionen' });
+  return ev;
+}
+// Vad har hänt: insynsaffärer, blankning, utdelningar, rapporter och största fallet på en tidslinje
+const TL_K = { kop: [EN ? 'Insider buys' : 'Insynsköp', 'var(--up)'], salj: [EN ? 'Insider sells' : 'Insynssälj', 'var(--down)'], opt: [EN ? 'Options' : 'Optioner', 'var(--muted)'], blank: [EN ? 'Short selling' : 'Blankning', '#B48EE6'], utd: [EN ? 'Dividends' : 'Utdelning', 'var(--b-blue, #5B8DEF)'], rapport: [EN ? 'Reports' : 'Rapporter', 'var(--acc, #FF7A33)'], fall: [EN ? 'Big moves' : 'Stora fall', 'var(--warn)'] };
+function tlFill(box, ctx) {
+  if (!box) return; const { get, se } = ctx;
+  Promise.all([get.insyn().catch(() => null), get.blank().catch(() => null), get.kal().catch(() => null), get.stats().catch(() => null)]).then(([ins, bl, kal, st]) => {
+    if (!box.isConnected) return;
+    const now = Date.now() / 1000; const since = now - 366 * 86400; const tOf = (d) => Date.parse(String(d).slice(0, 10) + 'T12:00:00Z') / 1000;
+    const ev = kEvents(ins && !ins.error ? ins : null, bl && !bl.error && !bl.intl ? bl : null).filter((e) => e.t >= since);
+    const k = kal && !kal.error ? kal : null; const vc = k?.valuta || ctx.s.valuta;
+    for (const d of k?.historik || []) { const t = tOf(d.dag); if (t >= since) ev.push({ k: 'utd', t, text: `${EN ? 'Ex-dividend' : 'X-dag för utdelning'} ${bn(d.belopp, 2)} ${cur(vc)}`, sub: EN ? 'per share' : 'per aktie' }); }
+    if (k?.exUtdelning && tOf(k.exUtdelning) > now) ev.push({ k: 'utd', t: tOf(k.exUtdelning), text: EN ? 'Next ex-dividend date' : 'Nästa x-dag för utdelning', sub: k.utdelningPerAktie ? `${bn(k.utdelningPerAktie, 2)} ${cur(vc)} ${EN ? 'per share' : 'per aktie'}` : '', fut: true });
+    if (k?.rapport && tOf(k.rapport) > now - 86400) ev.push({ k: 'rapport', t: tOf(k.rapport), text: EN ? 'Next report' : 'Nästa rapport', sub: k.rapportUppskattad ? (EN ? 'Preliminary date' : 'Preliminärt datum') : '', fut: true });
+    if (st?.worst && st.worst.t >= since) ev.push({ k: 'fall', t: st.worst.t, text: `${EN ? 'Worst day of the year' : 'Årets sämsta dag'}: ${pct(st.worst.v, 1)}`, sub: EN ? 'Closing price vs the day before' : 'Stängningskurs mot dagen innan' });
+    ev.sort((a, b) => b.t - a.t);
+    const kinds = Object.keys(TL_K).filter((x) => ev.some((e) => e.k === x));
+    const miss = [!ins || ins.error ? (EN ? 'insider trades' : 'insynsaffärer') : '', se && (!bl || bl.error) ? (EN ? 'short selling' : 'blankning') : '', !k ? (EN ? 'calendar' : 'kalendern') : ''].filter(Boolean);
+    if (!ev.length) { box.innerHTML = `<p class="b-note">${EN ? 'Nothing reported in the last 12 months.' : 'Inget anmält de senaste 12 månaderna.'}${miss.length ? ` ${EN ? 'Could not be fetched' : 'Kunde inte hämtas'}: ${esc(miss.join(', '))}.` : ''}</p>`; return; }
+    let off = new Set(); let all = false;
+    const row = (e) => `<li class="tl-i${e.fut ? ' fut' : ''}" style="--c:${TL_K[e.k][1]}"><span class="tl-d num">${esc(bDate(bKey(e.t)))}</span><span class="tl-dot"></span><span class="tl-t"><b>${esc(e.text)}</b>${e.sub ? `<span>${esc(e.sub)}</span>` : ''}</span></li>`;
+    const draw = () => { const vis = ev.filter((e) => !off.has(e.k)); const shown = all ? vis : vis.slice(0, 8);
+      box.innerHTML = `<div class="tl-f" role="group" aria-label="${EN ? 'Filter' : 'Filtrera'}">${kinds.map((x) => `<button type="button" class="tl-c${off.has(x) ? '' : ' on'}" data-k="${x}" aria-pressed="${!off.has(x)}" style="--c:${TL_K[x][1]}">${esc(TL_K[x][0])}</button>`).join('')}</div>
+        <ol class="tl">${shown.map(row).join('') || `<li class="b-note">${EN ? 'Nothing to show with these filters.' : 'Inget att visa med de här valen.'}</li>`}</ol>
+        ${vis.length > 8 ? `<button type="button" class="b-more tl-all">${all ? (EN ? 'Show fewer' : 'Visa färre') : (EN ? `Show all ${vis.length}` : `Visa alla ${vis.length}`)}</button>` : ''}
+        <p class="b-src">${EN ? 'Sources' : 'Källor'}: ${se ? 'Finansinspektionen, ' : ''}Yahoo Finance.${miss.length ? ` ${EN ? 'Could not be fetched right now' : 'Kunde inte hämtas just nu'}: ${esc(miss.join(', '))}.` : ''}</p>`; };
+    box.addEventListener('click', (e) => { const c = e.target.closest('.tl-c'); if (c) { const x = c.dataset.k; off.has(x) ? off.delete(x) : off.add(x); draw(); return; } if (e.target.closest('.tl-all')) { all = !all; draw(); } });
+    draw();
+  });
+}
+function mountKChart(box, ctx, mode) {
+  if (!box) return;
+  loadKChart().then((m) => {
+    if (!box.isConnected) return; box.innerHTML = '';
+    const c = m.mountChart(box, { sym: ctx.sym, mode, EN, unit: cur(ctx.s.valuta), getPrefs: getProfil, setPrefs: setProfil, getDrawings: () => getDraw(ctx.sym), setDrawings: (l) => setDraw(ctx.sym, l) });
+    if (ctx.isEq) Promise.all([ctx.get.insyn().catch(() => null), ctx.get.blank().catch(() => null)]).then(([ins, bl]) => { if (box.isConnected) c.setEvents(kEvents(ins, bl?.intl ? null : bl)); });
+  }).catch(() => { box.innerHTML = `<p class="b-note">${EN ? 'The chart could not be loaded. Reload the page.' : 'Diagrammet kunde inte laddas. Ladda om sidan.'}</p>`; });
+}
 /* ---------- Kurs och diagram ---------- */
 // Tekniska mått räknade från dagliga stängningskurser
 function kInd(pts) {
@@ -2422,10 +2473,7 @@ function bKurs(panel, ctx) {
   if (st.rsi == null) { st.rsi = true; st.macd = true; }
   const U = cur(s.valuta);
   panel.innerHTML = `<div class="k-pro">
-    <section class="b-card k-main"><div class="b-ch"><div class="b-chl">${bLabel(ctx.isEq ? 'Aktiekurs' : (EN ? 'Price' : 'Kurs'))}<span class="small num" id="k-chg"></span></div>${bChartControls(st, { dates: true })}</div>
-      <div class="k-tools">${drBar()}<span class="k-ind"><button type="button" class="b-tog" data-kind="rsi" aria-pressed="${st.rsi}">RSI</button><button type="button" class="b-tog" data-kind="macd" aria-pressed="${st.macd}">MACD</button></span></div>
-      <div id="k-chart">${loading('Hämtar kurser …')}</div><div id="k-rsi"></div><div id="k-macd"></div>
-      <p class="b-src" id="k-src"></p></section>
+    <section class="b-card k-main"><div id="k-pro" class="k-chartbox">${loading('Hämtar kurser …')}</div></section>
     <aside class="b-card k-side">
       <div class="k-sec"><span class="b-lbl">${EN ? 'Price' : 'Kurs'}</span><div id="k-kurs">${loading()}</div></div>
       <div class="k-sec"><span class="b-lbl">${EN ? 'Return' : 'Avkastning'}</span><div class="k-perf">${(s.perf || []).map(([l, v]) => `<div class="tile"><span>${esc(l)}</span><b class="num ${tone(v)}">${pct(v, Math.abs(v) < 10 ? 2 : 1)}</b></div>`).join('')}<span id="k-perf2" style="display:contents"></span></div></div>
@@ -2435,23 +2483,16 @@ function bKurs(panel, ctx) {
     </aside></div>`;
   let pts = null; let ind = null;
   const kv = (k, v, c) => `<div class="b-kv"><span>${k}</span><b class="num"${c ? ` style="color:${c}"` : ''}>${v}</b></div>`;
-  const draw = async () => {
-    const d = await get.px(); const box = $('#k-chart'); if (!box) return;
-    if (!d || d.error || !d.punkter?.length) { box.innerHTML = bErr(d, 'Det finns inget kursdiagram för det här värdepappret.'); return; }
-    pts = d.punkter; ind ||= kInd(pts);
-    const r = bPriceChart(box, d.punkter, { per: st.per, ma50: st.ma50, ma200: st.ma200, from: st.from, to: st.to, valuta: d.valuta, h: 420 });
-    drawLayer(box, s.sym, r);
-    if (r) { st.rsi ? kPane($('#k-rsi'), pts, ind, r.from, r.to, 'rsi') : ($('#k-rsi').innerHTML = ''); st.macd ? kPane($('#k-macd'), pts, ind, r.from, r.to, 'macd') : ($('#k-macd').innerHTML = ''); }
-    const c = $('#k-chg'); if (c && r) { const j = bJump(d.punkter, r.from, r.to); c.textContent = j ? bJumpTxt() : `${pct(r.chg)} ${EN ? 'from' : 'från'} ${bDate(bKey(r.from))} ${EN ? 'to' : 'till'} ${bDate(bKey(r.to))}`; c.className = `small num ${j ? 'faint' : tone(r.chg)}`; }
-    const first = bKey(d.punkter[0][0]); const lastK = bKey(d.punkter[d.punkter.length - 1][0]);
-    panel.querySelectorAll('[data-from],[data-to],#k-date').forEach((i) => { i.min = first; i.max = lastK; });
-    $('#k-src').textContent = EN ? `Daily closing prices in ${cur(d.valuta)} from ${bDate(first)}. Indicators calculated by Finanskollen from the closing prices. No buy or sell signals. Source: Yahoo Finance.` : `Stängningskurser per dag i ${cur(d.valuta)} från ${bDate(first)}. Indikatorerna räknas av Finanskollen från stängningskurserna och är inga köp- eller säljsignaler. Källa: Yahoo Finance.`;
+  // Tekniska nivåer i sidan räknas från dagliga stängningskurser
+  get.px().then((d) => { if (!d?.punkter?.length) return; pts = d.punkter; ind = kInd(pts); const r = { ma50: bMA(pts, 50).at(-1), ma200: bMA(pts, 200).at(-1) };
+    const first = bKey(pts[0][0]); const lastK = bKey(pts[pts.length - 1][0]); const di = panel.querySelector('#k-date'); if (di) { di.min = first; di.max = lastK; }
     const n = pts.length - 1; const last = s.kurs ?? pts[n][1];
     const rel = (v) => (v == null ? '' : ` <span class="faint">· ${EN ? 'price' : 'kursen'} ${bSign((last / v - 1) * 100)}</span>`);
     const ma = $('#k-ma'); if (ma && r) ma.innerHTML = kv('MA 20', ind.ma20[n] != null ? kr(ind.ma20[n]) + rel(ind.ma20[n]) : '–') + kv('MA 50' + tip('MA50'), r.ma50 != null ? kr(r.ma50) + rel(r.ma50) : '–', 'var(--b-ma50)') + kv('MA 200' + tip('MA200'), r.ma200 != null ? kr(r.ma200) + rel(r.ma200) : '–', 'var(--b-ma200)')
       + kv('Bollinger 20, 2', ind.bu[n] != null ? `${kr(ind.bl[n])} – ${kr(ind.bu[n])}` : '–', 'var(--b-blue)') + kv('RSI 14', ind.rsi[n] != null ? `${nf(ind.rsi[n], 0)} <span class="faint">· ${ind.rsi[n] > 70 ? (EN ? 'above 70' : 'över 70') : ind.rsi[n] < 30 ? (EN ? 'below 30' : 'under 30') : (EN ? 'between 30 and 70' : 'mellan 30 och 70')}</span>` : '–')
       + kv('MACD', `${bn(ind.macd[n], 2)} <span class="faint">· signal ${bn(ind.sig[n], 2)}</span>`);
-  };
+  });
+  mountKChart(panel.querySelector('#k-pro'), ctx, 'pro');
   get.stats().then((stt) => { const el = $('#k-mov'); if (!el) return;
     el.innerHTML = kv(EN ? 'Volatility 30 days' : 'Volatilitet 30 dagar', stt?.vol30 != null ? bPct(stt.vol30) : '–') + kv(EN ? 'Volatility 1 year' : 'Volatilitet 1 år', stt?.vol1 != null ? bPct(stt.vol1) : '–') + kv('Beta', s.beta != null ? bn(s.beta, 2) : '–')
       + kv(EN ? 'Best day, 1 year' : 'Bästa dag, 1 år', stt?.best ? pct(stt.best.v, 1) : '–', 'var(--up)') + kv(EN ? 'Worst day, 1 year' : 'Sämsta dag, 1 år', stt?.worst ? pct(stt.worst.v, 1) : '–', 'var(--down)') + kv(EN ? 'Up days, 1 year' : 'Uppdagar, 1 år', stt?.upDays != null ? nf(stt.upDays, 0) + ' %' : '–'); });
@@ -2465,8 +2506,6 @@ function bKurs(panel, ctx) {
     const have = new Set((s.perf || []).map((x) => x[0])); const add = [];
     for (const [k, y] of [['3 år', 3], ['5 år', 5]]) { if (have.has(k)) continue; const v0 = at(tN - y * 365.25 * 86400); if (v0 && P[0][0] <= tN - (y * 365 - 10) * 86400 && !bJump(P, tN - y * 365 * 86400, tN)) add.push([EN ? `${y} years` : k, (last / v0 - 1) * 100]); }
     el.innerHTML = add.map(([l, v]) => `<div class="tile"><span>${esc(l)}</span><b class="num ${tone(v)}">${pct(v, 1)}</b></div>`).join(''); });
-  bWireChart(panel.querySelector('.k-main'), ctx, draw); draw();
-  panel.querySelector('.k-ind').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (!b) return; st[b.dataset.kind] = !st[b.dataset.kind]; b.setAttribute('aria-pressed', String(st[b.dataset.kind])); draw(); });
   panel.querySelector('#k-date').addEventListener('change', (e) => {
     const box = $('#k-dres'); const v = e.target.value; if (!pts || !v) return;
     let k = -1; for (let i = pts.length - 1; i >= 0; i--) if (bKey(pts[i][0]) <= v) { k = i; break; }
@@ -2633,7 +2672,85 @@ function bRisk(panel, ctx) {
   panel.innerHTML = `<div id="r6"></div><section class="r6-deep"><div class="r6-deeph"><h2>${EN ? 'In depth' : 'Fördjupning'}</h2><span class="small muted">${EN ? 'All the measures behind the risk check' : 'Alla mått bakom riskkollen'}</span></div><div id="r-old"></div></section>`;
   bRiskOld($('#r-old'), ctx);
   bRisk6($('#r6'), ctx);
+  if (ctx.isEq) bChecks($('#r6'), ctx);
 }
+
+// Alla kontroller bakom riskkollen, med siffran och gränsen bredvid, plus Piotroski F och Altman Z
+function bChecks(after, ctx) {
+  if (!after) return; const { s, get, se } = ctx;
+  const box = document.createElement('section'); box.className = 'ck-wrap'; after.after(box);
+  box.innerHTML = `<div class="ck-head"><h2>${EN ? 'Every check, one by one' : 'Varje kontroll för sig'}</h2><span class="small muted">${EN ? 'The figure, the limit and what it means. Click a row for how it is calculated.' : 'Siffran, gränsen och vad den betyder. Klicka på en rad för att se hur den räknas.'}</span></div><div class="ck-grid">${loading()}</div>`;
+  const bransch = [s.bransch, s.sektor, (s.fakta || []).find((x) => x[0] === 'Bransch' || x[0] === 'Sektor')?.[1]].filter(Boolean).join(' ');
+  const finans = /finans|bank|försäkr|financial/i.test(bransch);
+  Promise.all([get.rep().catch(() => null), get.stats().catch(() => null), get.px().catch(() => null), get.insyn().catch(() => null), get.blank().catch(() => null)]).then(([rep0, stt, px, ins, bl]) => {
+    if (!box.isConnected) return;
+    const rep = rep0?.ar?.length ? rep0 : null; const ar = rep?.ar || []; const a1 = ar[ar.length - 1], a0 = ar[ar.length - 2]; const t = rep?.ttm || a1 || {}; const RU = cur(rep?.valuta || s.valuta);
+    const na = (v) => v == null || !Number.isFinite(v);
+    const row = (st, title, val, why, how) => ({ st, title, val, why, how });
+    // Bolagets styrka
+    const B = [];
+    if (!rep) B.push(row('na', EN ? 'Reports' : 'Rapporter', EN ? 'Missing' : 'Saknas', EN ? 'The source has no report figures for this security.' : 'Källan har inga rapportsiffror för värdepappret.', ''));
+    else {
+      const de = t.ek > 0 && !na(t.skuld) ? t.skuld / t.ek : null;
+      B.push(t.ek != null && t.ek <= 0 ? row('bad', EN ? 'Low debt' : 'Låga skulder', EN ? 'Negative equity' : 'Negativt eget kapital', EN ? 'The company owes more than it owns.' : 'Bolaget har mer skulder än tillgångar.', '')
+        : de == null ? row('na', EN ? 'Low debt' : 'Låga skulder', EN ? 'Missing' : 'Saknas', EN ? 'Debt or equity is missing in the source.' : 'Skulder eller eget kapital saknas i källan.', '')
+        : row(de < 0.5 ? 'ok' : de < 1 ? 'warn' : 'bad', EN ? 'Low debt' : 'Låga skulder', bn(de, 2), EN ? `Loans are ${nf(de * 100, 0)} % of the owners' equity. Below 0.5 is low, above 1 is high.` : `Lånen är ${nf(de * 100, 0)} % av ägarnas kapital. Under 0,5 är lågt, över 1 är högt.`, EN ? 'Interest-bearing debt divided by equity, latest quarter.' : 'Räntebärande skulder delat med eget kapital, senaste kvartalet.'));
+      const yi = [...ar].reverse().find((a) => a.rorelse != null && a.ranta > 0); const ic = yi ? yi.rorelse / yi.ranta : null;
+      B.push(ic == null ? row(t.skuld === 0 ? 'ok' : 'na', EN ? 'Interest covered' : 'Räntorna täcks', t.skuld === 0 ? (EN ? 'No debt' : 'Inga lån') : (EN ? 'Missing' : 'Saknas'), EN ? 'Interest costs are missing in the source.' : 'Räntekostnaderna saknas i källan.', '')
+        : row(ic >= 5 ? 'ok' : ic >= 2 ? 'warn' : 'bad', EN ? 'Interest covered' : 'Räntorna täcks', `${nf(ic, ic < 10 ? 1 : 0)} ×`, EN ? `The operating profit ${String(yi.datum).slice(0, 4)} covers interest ${nf(ic, 0)} times. 5 times or more is good, below 2 is a warning.` : `Rörelseresultatet ${String(yi.datum).slice(0, 4)} räcker till räntorna ${nf(ic, 0)} gånger. 5 gånger eller mer är bra, under 2 är en varning.`, EN ? 'Operating profit divided by interest expense.' : 'Rörelseresultat delat med räntekostnader.'));
+      const fy = ar.filter((a) => a.fcf != null); const pos = fy.filter((a) => a.fcf > 0).length;
+      B.push(!fy.length ? row('na', EN ? 'Positive free cash flow' : 'Positivt fritt kassaflöde', EN ? 'Missing' : 'Saknas', '', '') : row(pos === fy.length ? 'ok' : pos >= fy.length - 1 ? 'warn' : 'bad', EN ? 'Positive free cash flow' : 'Positivt fritt kassaflöde', `${pos} ${EN ? 'of' : 'av'} ${fy.length} ${EN ? 'years' : 'år'}`, EN ? `Brought in more cash than it invested in ${pos} of the years ${String(fy[0].datum).slice(0, 4)}–${String(fy[fy.length - 1].datum).slice(0, 4)}.` : `Bolaget drog in mer pengar än det investerade ${pos} av åren ${String(fy[0].datum).slice(0, 4)}–${String(fy[fy.length - 1].datum).slice(0, 4)}.`, EN ? 'Cash flow from operations minus investments.' : 'Kassaflöde från verksamheten minus investeringar.'));
+      const ud = a1 && a1.utd != null ? -a1.utd : null;
+      B.push(!ud ? row('na', EN ? 'Dividend covered' : 'Utdelningen täcks', EN ? 'No dividend' : 'Ingen utdelning', EN ? `No dividend was paid in ${String(a1?.datum || '').slice(0, 4)} according to the cash flow statement.` : `Ingen utdelning betalades ${String(a1?.datum || '').slice(0, 4)} enligt kassaflödet.`, '')
+        : a1.fcf > 0 ? (() => { const p = (ud / a1.fcf) * 100; return row(p <= 80 ? 'ok' : p <= 100 ? 'warn' : 'bad', EN ? 'Dividend covered' : 'Utdelningen täcks', `${nf(p, 0)} %`, EN ? `Dividends ${String(a1.datum).slice(0, 4)} were ${nf(p, 0)} % of free cash flow. Above 100 % means paying out more than comes in.` : `Utdelningen ${String(a1.datum).slice(0, 4)} var ${nf(p, 0)} % av det fria kassaflödet. Över 100 % betyder att bolaget delar ut mer än det drar in.`, EN ? 'Dividends paid divided by free cash flow.' : 'Utbetald utdelning delat med fritt kassaflöde.'); })()
+        : row('bad', EN ? 'Dividend covered' : 'Utdelningen täcks', EN ? 'Not covered' : 'Täcks inte', EN ? 'Dividends were paid while free cash flow was negative.' : 'Utdelning betalades trots negativt fritt kassaflöde.', ''));
+      if (!finans) { const cr = t.omsTillg != null && t.kortSkuld > 0 ? t.omsTillg / t.kortSkuld : null;
+        B.push(cr == null ? row('na', EN ? 'Can pay short-term debt' : 'Kan betala kortfristiga skulder', EN ? 'Missing' : 'Saknas', '', '') : row(cr >= 1.2 ? 'ok' : cr >= 1 ? 'warn' : 'bad', EN ? 'Can pay short-term debt' : 'Kan betala kortfristiga skulder', bn(cr, 2), EN ? `Current assets are ${bn(cr, 2)} times short-term liabilities. Below 1 is a warning.` : `Omsättningstillgångarna är ${bn(cr, 2)} gånger de kortfristiga skulderna. Under 1 är en varning.`, EN ? 'Current assets divided by current liabilities, latest quarter.' : 'Omsättningstillgångar delat med kortfristiga skulder, senaste kvartalet.')); }
+      const eg = a0?.eps > 0 && a1?.eps != null ? (a1.eps / a0.eps - 1) * 100 : null;
+      B.push(eg == null ? row('na', EN ? 'Earnings growing' : 'Vinsten växer', EN ? 'Missing' : 'Saknas', '', '') : row(eg >= 0 ? 'ok' : eg > -15 ? 'warn' : 'bad', EN ? 'Earnings growing' : 'Vinsten växer', pct(eg, 0), EN ? `Earnings per share went from ${bn(a0.eps, 2)} to ${bn(a1.eps, 2)} ${RU} between ${String(a0.datum).slice(0, 4)} and ${String(a1.datum).slice(0, 4)}.` : `Vinst per aktie gick från ${bn(a0.eps, 2)} till ${bn(a1.eps, 2)} ${RU} mellan ${String(a0.datum).slice(0, 4)} och ${String(a1.datum).slice(0, 4)}.`, EN ? 'Change in earnings per share, last two full years.' : 'Förändring i vinst per aktie, de två senaste helåren.'));
+    }
+    // Hur aktien rör sig
+    const K = [];
+    if (s.beta != null) K.push(row(s.beta < 1 ? 'ok' : s.beta <= 1.3 ? 'warn' : 'bad', EN ? 'Moves less than the market' : 'Svänger mindre än börsen', `Beta ${bn(s.beta, 2)}`, EN ? `When the market moved 1 %, the stock moved ${bn(s.beta, 2)} % on average.` : `När börsen rört sig 1 % har aktien i snitt rört sig ${bn(s.beta, 2)} %.`, EN ? 'Beta from Yahoo Finance, 5 years of monthly prices.' : 'Beta från Yahoo Finance, fem år med månadskurser.'));
+    const P = px?.punkter || [];
+    if (P.length > 30) { const tN = P[P.length - 1][0]; const y1 = P.filter((x) => x[0] >= tN - 365 * 86400); let pk = y1[0][1], pkT = y1[0][0], dd = 0, a = null, b = null; for (const [tt, c] of y1) { if (c > pk) { pk = c; pkT = tt; } const d = c / pk - 1; if (d < dd) { dd = d; a = pkT; b = tt; } }
+      const D = (x) => bDate(bKey(x)); K.push(row(dd > -0.15 ? 'ok' : dd > -0.3 ? 'warn' : 'bad', EN ? 'Biggest fall, last year' : 'Största fallet senaste året', pct(dd * 100, 1), a ? (EN ? `From ${D(a)} to ${D(b)}. Above 30 % counts as large.` : `Från ${D(a)} till ${D(b)}. Mer än 30 % räknas som stort.`) : '', EN ? 'Largest drop from a high to a later low, daily closes.' : 'Största fallet från en topp till en senare botten, stängningskurser.')); }
+    if (stt?.worst) K.push(row(stt.worst.v > -5 ? 'ok' : stt.worst.v > -10 ? 'warn' : 'bad', EN ? 'Worst day, last year' : 'Sämsta dagen senaste året', pct(stt.worst.v, 1), `${bDate(bKey(stt.worst.t))}. ${EN ? 'More than 5 % in a day counts as large.' : 'Mer än 5 % på en dag räknas som stort.'}`, ''));
+    if (se) { if (bl && !bl.error) { const v = bl.bolag?.summa || 0; K.push(row(v < 2 ? 'ok' : v < 5 ? 'warn' : 'bad', EN ? 'Low short selling' : 'Låg blankning', pc(v), bl.bolag ? (EN ? `${bl.bolag.positioner.length} investors have reported short positions to Finansinspektionen. Above 5 % is high.` : `${bl.bolag.positioner.length} aktörer har anmält blankning till Finansinspektionen. Över 5 % räknas som högt.`) : (EN ? 'No reported position of 0.5 % or more.' : 'Ingen anmäld position på 0,5 % eller mer.'), '')); } }
+    else if (bl?.kort?.andel != null) { const v = bl.kort.andel; K.push(row(v < 3 ? 'ok' : v < 10 ? 'warn' : 'bad', EN ? 'Low short interest' : 'Låg blankning', pc(v), EN ? 'Share of the free float that is shorted. Above 10 % is high.' : 'Andel av de fria aktierna som är blankade. Över 10 % räknas som högt.', '')); }
+    if (ins && !ins.error && !ins.saknas && ins.kop) { const k = ins.kop.antal, sl = ins.salj.antal;
+      K.push(!k && !sl ? row('na', EN ? 'Insiders buying shares' : 'Ledningen köper aktier', EN ? 'No trades' : 'Inga affärer', EN ? 'No reported purchases or sales of shares in 12 months.' : 'Inga anmälda köp eller försäljningar av aktier på 12 månader.', '')
+        : row(k >= sl ? 'ok' : k ? 'warn' : 'bad', EN ? 'Insiders buying shares' : 'Ledningen köper aktier', `${k} ${EN ? 'buys' : 'köp'} · ${sl} ${EN ? 'sells' : 'sälj'}`, `${EN ? 'Purchases and sales of shares in 12 months.' : 'Köp och försäljningar av aktier på 12 månader.'}${ins.optioner?.antal ? (EN ? ` Options in programs (${ins.optioner.antal}) are not counted.` : ` Optioner i program (${ins.optioner.antal} st) räknas inte.`) : ''}`, '')); }
+    // Piotroski F
+    let pf = '';
+    if (a1 && a0) { const roa = (a) => (a.netto != null && a.tillg ? a.netto / a.tillg : null); const lev = (a) => ((a.langSkuld ?? a.skuld) != null && a.tillg ? (a.langSkuld ?? a.skuld) / a.tillg : null);
+      const crr = (a) => (a.omsTillg != null && a.kortSkuld ? a.omsTillg / a.kortSkuld : null); const gm = (a) => (a.brutto != null && a.oms > 0 && a.brutto <= a.oms ? a.brutto / a.oms : null); const at = (a) => (a.oms != null && a.tillg ? a.oms / a.tillg : null);
+      const sh = (a) => a.aktierN ?? a.aktier ?? null;
+      const tst = (v) => (v == null ? 'na' : v ? 'ok' : 'bad'); const cmp = (f, better) => { const x = f(a1), y = f(a0); return x == null || y == null ? null : better === 'up' ? x > y : x < y; };
+      const items = [[EN ? 'Makes a profit' : 'Går med vinst', tst(a1.netto == null ? null : a1.netto > 0)], [EN ? 'Positive cash flow' : 'Positivt kassaflöde', tst(a1.kassaflode == null ? null : a1.kassaflode > 0)], [EN ? 'Better return than last year' : 'Bättre avkastning än i fjol', tst(cmp(roa, 'up'))],
+        [EN ? 'Cash flow larger than profit' : 'Kassaflöde större än vinst', tst(a1.kassaflode == null || a1.netto == null ? null : a1.kassaflode > a1.netto)], [EN ? 'Less debt than last year' : 'Mindre skuld än i fjol', tst(cmp(lev, 'down'))], [EN ? 'Better ability to pay' : 'Bättre betalningsförmåga', tst(cmp(crr, 'up'))],
+        [EN ? 'No new shares' : 'Inga nya aktier', tst(sh(a1) == null || sh(a0) == null ? null : sh(a1) <= sh(a0))], [EN ? 'Higher gross margin' : 'Högre bruttomarginal', tst(cmp(gm, 'up'))], [EN ? 'Sells more per asset' : 'Säljer mer per tillgång', tst(cmp(at, 'up'))]];
+      const done = items.filter((x) => x[1] !== 'na'); const okN = done.filter((x) => x[1] === 'ok').length; const miss = items.length - done.length;
+      pf = `<section class="b-card ck-card"><div class="ck-ch"><div><h3>${EN ? 'How healthy is the company?' : 'Hur sunt är bolaget?'} <span class="faint">Piotroski F</span></h3><span class="small muted">${EN ? `Nine questions about ${String(a1.datum).slice(0, 4)} compared with ${String(a0.datum).slice(0, 4)}.` : `Nio frågor om ${String(a1.datum).slice(0, 4)} jämfört med ${String(a0.datum).slice(0, 4)}. Ett etablerat mått från forskningen.`}</span></div><b class="ck-score num" style="color:var(--${okN >= done.length * 0.7 ? 'up' : okN >= done.length * 0.4 ? 'warn' : 'down'})">${okN} ${EN ? 'of' : 'av'} ${done.length}</b></div>
+        <div class="ck-pf">${items.map(([tx, st]) => `<div class="ck-pi">${ckIcon(st)}<span>${esc(tx)}${st === 'na' ? ` · <span class="faint">${EN ? 'missing' : 'saknas'}</span>` : ''}</span></div>`).join('')}</div>
+        ${miss ? `<p class="small faint" style="margin:0">${EN ? `${miss} of 9 questions are missing because the source lacks the figures. They are left out rather than guessed.` : `${miss} av 9 frågor saknas eftersom källan saknar siffrorna eller de inte går ihop. De räknas inte, i stället för att gissas.`}</p>` : ''}</section>`; }
+    // Altman Z (versionen för alla branscher, med bokfört eget kapital)
+    let az = '';
+    if (rep) { const tl = t.skulder ?? (t.tillg != null && t.ek != null ? t.tillg - t.ek : null);
+      const ok = !finans && t.tillg > 0 && t.omsTillg != null && t.kortSkuld != null && t.balVinst != null && t.rorelse != null && t.ek != null && tl > 0;
+      const z = ok ? 6.56 * ((t.omsTillg - t.kortSkuld) / t.tillg) + 3.26 * (t.balVinst / t.tillg) + 6.72 * (t.rorelse / t.tillg) + 1.05 * (t.ek / tl) : null;
+      const zone = z == null ? null : z < 1.1 ? ['down', EN ? 'Risk zone' : 'Riskzon'] : z < 2.6 ? ['warn', EN ? 'Grey zone' : 'Gråzon'] : ['up', EN ? 'Safe zone' : 'Säker zon'];
+      const X = (v) => Math.max(0, Math.min(100, (v / 6) * 100));
+      az = `<section class="b-card ck-card"><div class="ck-ch"><div><h3>${EN ? 'Risk of payment problems' : 'Risk för betalningsproblem'} <span class="faint">Altman Z</span></h3><span class="small muted">${EN ? 'Weighs four balance sheet figures. Below 1.1 is the risk zone, above 2.6 is safe.' : 'Väger ihop fyra tal från balansräkningen. Under 1,1 är riskzon, över 2,6 säker zon.'}</span></div>${z != null ? `<b class="ck-score num" style="color:var(--${zone[0]})">${bn(z, 1)}</b>` : ''}</div>
+        ${z != null ? `<div class="ck-zbar"><span style="flex:1.1;background:var(--down)"></span><span style="flex:1.5;background:var(--warn)"></span><span style="flex:3.4;background:var(--up)"></span><b style="left:${X(z).toFixed(1)}%"></b></div><div class="ck-zl num"><span>0</span><span style="left:18.3%">1,1</span><span style="left:43.3%">2,6</span><span style="left:100%">6+</span></div><p class="small" style="margin:0"><b style="color:var(--${zone[0]})">${zone[1]}.</b> <span class="muted">${EN ? 'Version for all industries, with book equity.' : 'Versionen för alla branscher, med bokfört eget kapital. Räknat på senaste kvartalet.'}</span></p>`
+        : `<p class="b-note">${finans ? (EN ? 'The measure does not fit banks and insurance companies.' : 'Måttet passar inte banker och försäkringsbolag.') : (EN ? 'Missing: the source lacks one of the balance sheet figures needed.' : 'Saknas: källan saknar någon av siffrorna från balansräkningen som behövs.')}</p>`}</section>`; }
+    const list = (name, sub, rows) => { const done = rows.filter((r) => r.st !== 'na'); const okN = done.filter((r) => r.st === 'ok').length; const col = !done.length ? 'muted' : okN === done.length ? 'up' : okN >= done.length / 2 ? 'warn' : 'down';
+      return `<section class="b-card ck-card"><div class="ck-ch"><div><h3>${name}</h3><span class="small muted">${sub}</span></div>${done.length ? `<b class="ck-score num" style="color:var(--${col})">${okN} ${EN ? 'of' : 'av'} ${done.length}</b>` : ''}</div>
+        ${rows.map((r) => `<details class="ck-row"><summary>${ckIcon(r.st)}<span class="ck-t"><b>${esc(r.title)}</b><span>${esc(r.why)}</span></span><b class="num ck-v ${r.st}">${esc(r.val)}</b></summary>${r.how ? `<p class="small muted">${esc(r.how)}</p>` : ''}</details>`).join('')}</section>`; };
+    box.querySelector('.ck-grid').innerHTML = list(EN ? "The company's strength" : 'Bolagets styrka', EN ? 'Debt, cash flow and earnings' : 'Skulder, kassaflöde och vinst', B) + list(EN ? 'How the stock moves' : 'Hur aktien rör sig', EN ? 'Price, short selling and insiders' : 'Kursen, blankning och ledningen', K) + pf + az;
+  });
+}
+const ckIcon = (st) => `<span class="ck-i ${st}" aria-label="${st === 'ok' ? (EN ? 'passed' : 'klarad') : st === 'warn' ? (EN ? 'warning' : 'varning') : st === 'bad' ? (EN ? 'not passed' : 'inte klarad') : (EN ? 'missing' : 'saknas')}"></span>`;
 function bRisk6(box, ctx) {
   const { s, get, idxName, se } = ctx;
   const { rows, near } = bRiskParts(s);
@@ -3439,7 +3556,7 @@ window.addEventListener('popstate', () => closeNotes());
 // Linjer sparas i kursens egna enheter (tid och pris), så de ligger kvar på rätt ställe när man byter period.
 const DRAW_KEY = 'mk-ritningar';
 const getDraw = (sym) => { const all = readLS(DRAW_KEY, {}); return Array.isArray(all?.[sym]) ? all[sym] : []; };
-function setDraw(sym, list) { const all = { ...readLS(DRAW_KEY, {}) }; if (list.length) all[sym] = list.slice(-100); else delete all[sym]; writeLS(DRAW_KEY, all); }
+function setDraw(sym, list) { const all = { ...readLS(DRAW_KEY, {}) }; if (list.length) all[sym] = list.slice(-200); else delete all[sym]; writeLS(DRAW_KEY, all); }
 const DR_TOOLS = [['peka', 'Peka', 'Point', 'M5 3l13 7-6 1.5L9 18z'], ['linje', 'Trendlinje', 'Trend line', 'M4 19L20 5M4 19h0M20 5h0'], ['h', 'Horisontell linje', 'Horizontal line', 'M3 12h18'], ['fri', 'Rita fritt', 'Free draw', 'M4 16c3-6 5 2 8-3s5 1 8-4']];
 const drBar = () => `<div class="dr-bar" role="toolbar" aria-label="${EN ? 'Drawing tools' : 'Ritverktyg'}">${DR_TOOLS.map(([k, sv, en, d], i) => `<button type="button" class="dr-b" data-dr="${k}" aria-pressed="${i === 0}" title="${EN ? en : sv}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg><span>${EN ? en : sv}</span></button>`).join('')}<span class="dr-sep"></span><button type="button" class="dr-b" data-drundo>${EN ? 'Undo' : 'Ångra'}</button><button type="button" class="dr-b" data-drclear>${EN ? 'Clear all' : 'Rensa'}</button></div>`;
 function drawLayer(box, sym, geo) {
@@ -6199,7 +6316,7 @@ async function drawKoll(quotes) {
   const fi = (await Promise.all(se.map((s) => getFI(s).catch(() => null)))).filter(Boolean);
   const b = $('#koll-fi'); if (!b) return;
   const since = isoDay(Date.now() - 14 * dayMs);
-  const trades = fi.flatMap((f) => f.affarer.filter((a) => String(a.datum) >= since).map((a) => ({ ...a, sym: f.sym }))).sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 4);
+  const trades = fi.flatMap((f) => f.affarer.filter((a) => String(a.datum) >= since && !a.option).map((a) => ({ ...a, sym: f.sym }))).sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 4);
   const shorts = fi.filter((f) => f.blank?.summa >= 1).sort((a, z) => z.blank.summa - a.blank.summa).slice(0, 2);
   b.innerHTML = `<h3 class="koll-h">${svg('info', 16)} Ledning och blankning</h3>${trades.map((a) => `<a class="koll-row" href="/bolag/${encodeURIComponent(a.sym)}" data-link>${tradePill(a.typ)}<span class="grow"><b>${esc(nameOf(a.sym))}</b><span class="small muted">${esc(tradeTxt(a))} · ${esc(dag(a.datum))}</span></span></a>`).join('')}${shorts.map((f) => `<a class="koll-row" href="/bolag/${encodeURIComponent(f.sym)}" data-link><span class="pill ${f.blank.summa >= 5 ? 'down' : f.blank.summa >= 2 ? 'warn' : ''}">${nf(f.blank.summa, 2)} %</span><span class="grow"><b>${esc(nameOf(f.sym))}</b><span class="small muted">av aktierna är blankade</span></span></a>`).join('')}${!trades.length && !shorts.length ? '<p class="small muted" style="margin:0">Inga insynsaffärer de senaste två veckorna och ingen större blankning i dina svenska bolag.</p>' : ''}`;
 }
@@ -6247,7 +6364,7 @@ async function checkKoll() {
     const go = (sym) => '/bolag/' + encodeURIComponent(sym);
     for (const f of fi) {
       for (const a of f.affarer) {
-        if (String(a.datum) < since) continue;
+        if (String(a.datum) < since || a.option) continue;
         const id = [f.sym, a.datum, a.person, a.typ, a.volym].join('|'); nyaSett.push(id);
         // Beloppsgränsen gäller affärer i kronor. Affärer i annan valuta eller utan belopp visas alltid.
         const big = !min || a.varde == null || (a.valuta || 'SEK') !== 'SEK' || a.varde >= min;
