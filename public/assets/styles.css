@@ -3615,7 +3615,7 @@ html[data-theme=light] .kc-menu { box-shadow: 0 18px 40px rgba(30,32,40,.16); }
 .up-bg { background: var(--up); } .acc-bg { background: var(--acc); }
 
 /* Hårkorset i ett eget lager, så att diagrammet inte ritas om när musen rör sig */
-.kc-ovl { position: absolute; left: 0; top: 0; pointer-events: none; contain: layout paint; }
+.kc-ovl { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; }
 .kc-ovl .kc-vl, .kc-ovl .kc-hl, .kc-ovl .kc-yl { position: absolute; left: 0; top: 0; will-change: transform; }
 .kc-vl { width: 0; border-left: 1px dashed rgba(var(--wt), .4); }
 .kc-hl { height: 0; border-top: 1px dashed rgba(var(--wt), .4); }

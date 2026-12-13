@@ -137,6 +137,14 @@ const EVK = { kop: { col: '#4CC38A', l: 'K', sv: 'Ledningen köper', en: 'Inside
 
 // ---------- Hämtning ----------
 const MEM = new Map();
+// Börsens tidsskillnad mot UTC för varje dag, så att sommartid blir rätt även för gamla kurser
+function tzOffset(tz, fallback) {
+  let f = null; try { if (tz) f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }); } catch { f = null; }
+  if (!f) return () => fallback;
+  const cache = new Map();
+  return (t) => { const d = Math.floor(t / 86400); let v = cache.get(d); if (v == null) { const at = d * 86400 + 43200; const p = {}; for (const x of f.formatToParts(new Date(at * 1000))) p[x.type] = x.value;
+    v = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000 - at; cache.set(d, v); } return v; };
+}
 async function load(sym, api) {
   const key = sym + '|' + api; const hit = MEM.get(key);
   if (hit && Date.now() - hit.at < (api === '1d' || api === '1wk' || api === '1mo' ? 20 * 60e3 : 90e3)) return hit.p;
@@ -200,16 +208,16 @@ export function mountChart(root, o) {
   const tip = $('.kc-tip'); const stateEl = $('.kc-state');
 
   // ---------- Data ----------
-  const toDay = (t) => { const d = new Date((t + (S?.off ?? 0)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); };
+  const toDay = (t) => { const d = new Date((t + (S ? S.O(t) : 0)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); };
   function build(j, r) {
-    const off = j.gmtoffset ?? 0; const n = j.t.length;
+    const O = tzOffset(j.tz, j.gmtoffset ?? 0); const n = j.t.length;
     let pts = []; for (let i = 0; i < n; i++) pts.push({ t: j.t[i], o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i] });
     const B = RES[r].agg;
     if (B) { // 2 och 4 timmar byggs av timstaplar, räknat från börsens öppning varje dag
       const out = []; let cur = null; let dayKey = null; let open = 0; let close = 0; const byDay = new Map();
-      for (const p of pts) { const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400); const x = byDay.get(dk) || [Infinity, 0]; byDay.set(dk, [Math.min(x[0], lm), Math.max(x[1], lm + 60)]); }
+      for (const p of pts) { const off = O(p.t); const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400); const x = byDay.get(dk) || [Infinity, 0]; byDay.set(dk, [Math.min(x[0], lm), Math.max(x[1], lm + 60)]); }
       for (const p of pts) {
-        const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400);
+        const off = O(p.t); const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400);
         if (dk !== dayKey) { dayKey = dk; [open, close] = byDay.get(dk); }
         let b = Math.floor((lm - open) / B); const lastB = Math.floor((close - open - 1) / B); const lb = (lastB * B > close - open - B / 2) ? lastB - 1 : lastB; b = Math.min(b, Math.max(0, lb));
         const key = dk + ':' + b;
@@ -218,8 +226,8 @@ export function mountChart(root, o) {
       }
       if (cur) out.push(cur); pts = out;
     }
-    const s = { r, off, valuta: j.valuta, src: j.kalla, intra: !['d', 'w', 'mo'].includes(r), t: pts.map((p) => p.t), o: pts.map((p) => p.o), h: pts.map((p) => p.h), l: pts.map((p) => p.l), c: pts.map((p) => p.c), v: pts.map((p) => p.v), divs: j.utdelningar || [], calc: {} };
-    s.day = s.t.map((t) => { const d = new Date((t + off) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); });
+    const s = { r, O, valuta: j.valuta, src: j.kalla, intra: !['d', 'w', 'mo'].includes(r), t: pts.map((p) => p.t), o: pts.map((p) => p.o), h: pts.map((p) => p.h), l: pts.map((p) => p.l), c: pts.map((p) => p.c), v: pts.map((p) => p.v), divs: j.utdelningar || [], calc: {} };
+    s.day = s.t.map((t) => { const d = new Date((t + O(t)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); });
     s.hasVol = s.v.some((x) => x > 0);
     return s;
   }
@@ -238,9 +246,9 @@ export function mountChart(root, o) {
     const p = per(); const N = S.t.length; if (p.max) return 0;
     if (p.days) { const days = []; for (let i = N - 1; i >= 0 && days.length <= p.days; i--) if (!days.length || S.day[i] !== days[days.length - 1]) days.push(S.day[i]);
       const want = days[Math.min(p.days, days.length) - 1]; const i0 = S.day.findIndex((d) => d >= want); return Math.max(0, i0); }
-    const last = new Date((S.t[N - 1] + S.off) * 1000); let cut;
-    if (p.ytd) cut = Date.UTC(last.getUTCFullYear(), 0, 1) / 1000 - S.off;
-    else { const d = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - p.months, last.getUTCDate())); cut = d.getTime() / 1000 - S.off; }
+    const off = S.O(S.t[N - 1]); const last = new Date((S.t[N - 1] + off) * 1000); let cut;
+    if (p.ytd) cut = Date.UTC(last.getUTCFullYear(), 0, 1) / 1000 - off;
+    else { const d = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - p.months, last.getUTCDate())); cut = d.getTime() / 1000 - off; }
     const i0 = S.t.findIndex((t) => t >= cut); return i0 < 0 ? 0 : i0;
   }
   let G = null; // geometri för senaste ritningen
@@ -264,7 +272,7 @@ export function mountChart(root, o) {
   const tOf = (fi) => { const tt = S.t, N = tt.length; if (fi <= 0) return tt[0] + fi * (tt[1] - tt[0]); if (fi >= N - 1) return tt[N - 1] + (fi - N + 1) * (tt[N - 1] - tt[N - 2]); const a = Math.floor(fi); return tt[a] + (fi - a) * (tt[a + 1] - tt[a]); };
 
   // ---------- Text ----------
-  const loc = (t) => new Date((t + (S?.off ?? 0)) * 1000);
+  const loc = (t) => new Date((t + (S ? S.O(t) : 0)) * 1000);
   const hm = (t) => { const d = loc(t); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
   const dayName = (d) => (EN ? DAYS_EN : DAYS)[d.getUTCDay()]; const monName = (d) => (EN ? MON_EN : MON)[d.getUTCMonth()];
   const fmtWhen = (t) => { const d = loc(t); const base = `${dayName(d)} ${d.getUTCDate()} ${monName(d)} ${d.getUTCFullYear()}`; return S.intra ? base + ' ' + hm(t) : st.per === 'MAX' && S.r === 'mo' ? `${monName(d)} ${d.getUTCFullYear()}` : base; };
@@ -289,7 +297,7 @@ export function mountChart(root, o) {
     for (let j = 0; j < want; j++) { const i = Math.round(g0 + (j / (want - 1)) * (n - 1)); if (!xs.includes(i)) xs.push(i); }
     const span = (S.t[g1] - S.t[g0]) / 86400;
     let xl = ''; for (const i of xs) { const t = S.t[i]; const d = loc(t); const x = Math.min(W - 30, Math.max(30, X(i)));
-      const lab = S.intra ? (span < 1.2 ? hm(t) : `${dayName(d)} ${d.getUTCDate()} ${hm(t)}`) : span < 200 ? `${d.getUTCDate()} ${monName(d)}` : `${monName(d)} ${String(d.getUTCFullYear()).slice(2)}`;
+      const lab = S.intra && span < 1.2 ? hm(t) : S.intra && span < 15 ? `${dayName(d)} ${d.getUTCDate()} ${hm(t)}` : span < 200 ? `${d.getUTCDate()} ${monName(d)}` : `${monName(d)} ${String(d.getUTCFullYear()).slice(2)}`;
       xl += `<line class="kc-vgrid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${H}"/><text class="kc-axt" x="${x.toFixed(1)}" y="${H + 16}" text-anchor="middle">${esc(lab)}</text>`; }
     gBase.innerHTML = b; gX.innerHTML = `<line class="kc-axis" x1="0" x2="${W}" y1="${H}" y2="${H}"/><line class="kc-axis" x1="${W}" x2="${W}" y1="0" y2="${H}"/>` + xl;
     // Kursen
