@@ -42,12 +42,16 @@ async function exportRows(utgivare, days, timeoutMs = 9500) {
   return parseInsyn(decodeFiText(buf));
 }
 
-const trade = (a) => ({ datum: a.datum, bolag: a.bolag, person: a.person, roll: a.roll, narstaende: a.narstaende, typ: a.typ, instrument: a.instrument, volym: a.volym, pris: a.pris, valuta: a.valuta, varde: a.varde, program: a.program });
+const trade = (a) => ({ datum: a.datum, bolag: a.bolag, person: a.person, roll: a.roll, narstaende: a.narstaende, typ: a.typ, instrument: a.instrument, volym: a.volym, pris: a.pris, valuta: a.valuta, varde: a.varde, program: a.program, option: isOpt(a) });
 const isTrade = (a) => a.typ === 'Köp' || a.typ === 'Sälj';
+// Teckningsoptioner, personaloptioner och aktier i incitamentsprogram är inte köp av aktier på börsen.
+// De räknas för sig, så att "ledningen köper" bara gäller riktiga aktieköp.
+const OPT = /option|warrant|teckningsr|tecknings-|konvertib|aktierätt|prestationsakt|matchningsakt|share award|\brsu\b|\blti\b|\bpsp\b|incitament/i;
+const isOpt = (a) => !!a.program || OPT.test(String(a.instrument || ''));
 
 async function overview() {
   const rows = (await exportRows('', 7, globalThis.Deno ? 25000 : 9500)).filter(isTrade);
-  const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde);
+  const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde && !isOpt(a));
   return {
     kalla: 'Finansinspektionen',
     period: '7 dagar',
@@ -61,13 +65,13 @@ async function overview() {
 function summarize(exact, rows, hamtad) {
   const since = day(Date.now() - 365 * 864e5);
   rows = rows.filter((a) => String(a.datum) >= since);
-  const trades = rows.filter(isTrade);
+  const all = rows.filter(isTrade); const trades = all.filter((a) => !isOpt(a));
   const curs = {}; for (const a of trades) if (a.valuta) curs[a.valuta] = (curs[a.valuta] || 0) + 1;
   const valuta = Object.entries(curs).sort((a, z) => z[1] - a[1])[0]?.[0] || 'SEK';
   const sum = (typ) => { const x = trades.filter((a) => a.typ === typ); return { antal: x.length, varde: x.filter((a) => a.valuta === valuta).reduce((s, a) => s + (a.varde || 0), 0) }; };
   return {
     kalla: 'Finansinspektionen', bolag: exact, period: '12 månader', valuta,
-    kop: sum('Köp'), salj: sum('Sälj'), ovrigt: rows.length - trades.length,
+    kop: sum('Köp'), salj: sum('Sälj'), optioner: { antal: all.length - trades.length }, ovrigt: rows.length - all.length,
     affarer: rows.slice().sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 25).map(trade),
     lank: `${BASE}/Search/Search?SearchFunctionType=Insyn&Utgivare=${encodeURIComponent(exact)}&button=search`,
     hamtad
@@ -85,7 +89,7 @@ async function ghCompany(namn) {
 async function ghOverview() {
   const [idx, v] = await Promise.all([ghIndex(), ghJson('_vecka.json')]);
   const rows = (v.affarer || []).filter(isTrade);
-  const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde);
+  const sek = rows.filter((a) => a.valuta === 'SEK' && a.varde && !isOpt(a));
   return {
     kalla: 'Finansinspektionen', period: '7 dagar', antal: rows.length,
     storsta: sek.slice().sort((a, z) => z.varde - a.varde).slice(0, 10).map(trade),
@@ -113,22 +117,7 @@ async function forCompany(namn, origin) {
   if (!exact) return { saknas: true, kalla: 'Finansinspektionen', hamtad: new Date().toISOString() };
 
   const rows = (await exportRows(exact, 365, Math.max(2500, budget - (Date.now() - start)))).filter((a) => sameName(a.bolag, exact) || nameMatch(a.bolag, exact));
-  const trades = rows.filter(isTrade);
-  const curs = {}; for (const a of trades) if (a.valuta) curs[a.valuta] = (curs[a.valuta] || 0) + 1;
-  const valuta = Object.entries(curs).sort((a, z) => z[1] - a[1])[0]?.[0] || 'SEK';
-  const sum = (typ) => { const x = trades.filter((a) => a.typ === typ); return { antal: x.length, varde: x.filter((a) => a.valuta === valuta).reduce((s, a) => s + (a.varde || 0), 0) }; };
-  return {
-    kalla: 'Finansinspektionen',
-    bolag: exact,
-    period: '12 månader',
-    valuta,
-    kop: sum('Köp'),
-    salj: sum('Sälj'),
-    ovrigt: rows.length - trades.length,
-    affarer: rows.slice().sort((a, z) => String(z.datum).localeCompare(String(a.datum))).slice(0, 25).map(trade),
-    lank: `${BASE}/Search/Search?SearchFunctionType=Insyn&Utgivare=${encodeURIComponent(exact)}&button=search`,
-    hamtad: new Date().toISOString()
-  };
+  return summarize(exact, rows, new Date().toISOString());
 }
 
 // Sökhjälpen svarar med en lista med namn, oftast som JSON
