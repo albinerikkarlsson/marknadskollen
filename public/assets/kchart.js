@@ -137,6 +137,14 @@ const EVK = { kop: { col: '#4CC38A', l: 'K', sv: 'Ledningen köper', en: 'Inside
 
 // ---------- Hämtning ----------
 const MEM = new Map();
+// Börsens tidsskillnad mot UTC för varje dag, så att sommartid blir rätt även för gamla kurser
+function tzOffset(tz, fallback) {
+  let f = null; try { if (tz) f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }); } catch { f = null; }
+  if (!f) return () => fallback;
+  const cache = new Map();
+  return (t) => { const d = Math.floor(t / 86400); let v = cache.get(d); if (v == null) { const at = d * 86400 + 43200; const p = {}; for (const x of f.formatToParts(new Date(at * 1000))) p[x.type] = x.value;
+    v = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000 - at; cache.set(d, v); } return v; };
+}
 async function load(sym, api) {
   const key = sym + '|' + api; const hit = MEM.get(key);
   if (hit && Date.now() - hit.at < (api === '1d' || api === '1wk' || api === '1mo' ? 20 * 60e3 : 90e3)) return hit.p;
@@ -147,12 +155,14 @@ async function load(sym, api) {
 export function mountChart(root, o) {
   const EN = !!o.EN; const pro = o.mode === 'pro';
   const T = (sv, en) => (EN ? en : sv);
-  const nf = (v, d) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString(EN ? 'en-GB' : 'sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  // Talformat skapas en gång per antal decimaler. toLocaleString med inställningar är långsamt när det körs vid varje musrörelse.
+  const NFC = new Map(); const nf = (v, d) => { if (v == null || !Number.isFinite(v)) return '–'; let f = NFC.get(d); if (!f) { f = new Intl.NumberFormat(EN ? 'en-GB' : 'sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d }); NFC.set(d, f); } return f.format(v); };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const U = o.unit || '';
-  const pkey = pro ? 'kd' : 'kdl';
+  // Ny nyckel: alla börjar utan indikatorer, även de som provade diagrammet innan
+  const pkey = pro ? 'kd2' : 'kdl2';
   const saved = { ...(o.getPrefs?.()?.[pkey] || {}) };
-  const defInd = pro ? { sma2: true, sma3: true, vol: true, rsi: true, macd: true } : { sma2: false, sma3: false };
+  const defInd = {};
   const st = {
     per: PER.some((p) => p.k === saved.per) ? saved.per : '1Y', resBy: saved.resBy || {}, type: saved.type === 'bars' ? 'bars' : 'line',
     ind: saved.ind && typeof saved.ind === 'object' ? saved.ind : defInd, par: saved.par || {}, ev: saved.ev || { salj: true, kop: true, blank: true, opt: false, utd: true },
@@ -188,7 +198,7 @@ export function mountChart(root, o) {
         <div class="kc-plot"><svg class="kc-svg" role="img" aria-label="${T('Kursdiagram', 'Price chart')}"><defs><clipPath id="${(root.id || 'kc') + '-clip'}"><rect class="kc-cliprect" x="0" y="0" width="10" height="10"/></clipPath></defs>
           <g class="kc-base"></g><g class="kc-main" clip-path="url(#${(root.id || 'kc') + '-clip'})"></g><g class="kc-draw" clip-path="url(#${(root.id || 'kc') + '-clip'})"></g><g class="kc-ev"></g><g class="kc-tag"></g><g class="kc-x"></g>
           <rect class="kc-hit kc-hit-plot" fill="transparent"/><rect class="kc-hit kc-hit-y" fill="transparent"><title>${T('Dra upp eller ner för att sträcka höjden. Dubbelklicka för automatisk höjd.', 'Drag up or down to stretch. Double-click for auto.')}</title></rect><rect class="kc-hit kc-hit-x" fill="transparent"><title>${T('Dra åt sidan för fler eller färre staplar. Dubbelklicka för hela perioden.', 'Drag sideways for more or fewer bars. Double-click for the whole period.')}</title></rect>
-        </svg><div class="kc-tip" hidden></div><input class="kc-textin" type="text" maxlength="60" hidden aria-label="${T('Text i diagrammet', 'Text in the chart')}"><div class="kc-state"></div></div>
+        </svg><div class="kc-ovl" aria-hidden="true" hidden><i class="kc-vl"></i><i class="kc-hl"></i><b class="kc-yl num"></b></div><div class="kc-tip" hidden></div><input class="kc-textin" type="text" maxlength="60" hidden aria-label="${T('Text i diagrammet', 'Text in the chart')}"><div class="kc-state"></div></div>
         <div class="kc-panes"></div>
       </div>
     </div>
@@ -198,16 +208,16 @@ export function mountChart(root, o) {
   const tip = $('.kc-tip'); const stateEl = $('.kc-state');
 
   // ---------- Data ----------
-  const toDay = (t) => { const d = new Date((t + (S?.off ?? 0)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); };
+  const toDay = (t) => { const d = new Date((t + (S ? S.O(t) : 0)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); };
   function build(j, r) {
-    const off = j.gmtoffset ?? 0; const n = j.t.length;
+    const O = tzOffset(j.tz, j.gmtoffset ?? 0); const n = j.t.length;
     let pts = []; for (let i = 0; i < n; i++) pts.push({ t: j.t[i], o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i] });
     const B = RES[r].agg;
     if (B) { // 2 och 4 timmar byggs av timstaplar, räknat från börsens öppning varje dag
       const out = []; let cur = null; let dayKey = null; let open = 0; let close = 0; const byDay = new Map();
-      for (const p of pts) { const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400); const x = byDay.get(dk) || [Infinity, 0]; byDay.set(dk, [Math.min(x[0], lm), Math.max(x[1], lm + 60)]); }
+      for (const p of pts) { const off = O(p.t); const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400); const x = byDay.get(dk) || [Infinity, 0]; byDay.set(dk, [Math.min(x[0], lm), Math.max(x[1], lm + 60)]); }
       for (const p of pts) {
-        const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400);
+        const off = O(p.t); const lm = ((p.t + off) % 86400) / 60; const dk = Math.floor((p.t + off) / 86400);
         if (dk !== dayKey) { dayKey = dk; [open, close] = byDay.get(dk); }
         let b = Math.floor((lm - open) / B); const lastB = Math.floor((close - open - 1) / B); const lb = (lastB * B > close - open - B / 2) ? lastB - 1 : lastB; b = Math.min(b, Math.max(0, lb));
         const key = dk + ':' + b;
@@ -216,16 +226,17 @@ export function mountChart(root, o) {
       }
       if (cur) out.push(cur); pts = out;
     }
-    const s = { r, off, valuta: j.valuta, src: j.kalla, intra: !['d', 'w', 'mo'].includes(r), t: pts.map((p) => p.t), o: pts.map((p) => p.o), h: pts.map((p) => p.h), l: pts.map((p) => p.l), c: pts.map((p) => p.c), v: pts.map((p) => p.v), divs: j.utdelningar || [], calc: {} };
-    s.day = s.t.map((t) => { const d = new Date((t + off) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); });
+    const s = { r, O, valuta: j.valuta, src: j.kalla, intra: !['d', 'w', 'mo'].includes(r), t: pts.map((p) => p.t), o: pts.map((p) => p.o), h: pts.map((p) => p.h), l: pts.map((p) => p.l), c: pts.map((p) => p.c), v: pts.map((p) => p.v), divs: j.utdelningar || [], calc: {} };
+    s.day = s.t.map((t) => { const d = new Date((t + O(t)) * 1000); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); });
     s.hasVol = s.v.some((x) => x > 0);
     return s;
   }
+  const setState = (h) => { stateEl.innerHTML = h; $('.kc-plot').classList.toggle('kc-busy', !!h); };
   async function fetchRes() {
     const r = res(); loadingRes = r; err = null;
-    if (!S || S.r !== r) stateEl.innerHTML = `<span class="kc-load">${T('Hämtar kurser …', 'Loading prices …')}</span>`;
-    try { const j = await load(o.sym, RES[r].api); if (loadingRes !== r) return; S = build(j, r); stateEl.innerHTML = ''; }
-    catch (e) { if (loadingRes !== r) return; err = e; S = null; stateEl.innerHTML = `<p class="kc-err">${T('Kurserna kunde inte hämtas just nu. Försök igen om en stund.', 'Prices could not be loaded right now. Try again shortly.')}</p>`; }
+    if (!S || S.r !== r) setState(`<span class="kc-load">${T('Hämtar kurser …', 'Loading prices …')}</span>`);
+    try { const j = await load(o.sym, RES[r].api); if (loadingRes !== r) return; S = build(j, r); setState(''); }
+    catch (e) { if (loadingRes !== r) return; err = e; S = null; setState(`<p class="kc-err">${T('Kurserna kunde inte hämtas just nu. Försök igen om en stund.', 'Prices could not be loaded right now. Try again shortly.')}</p>`); }
     draw();
   }
   const ind = (k) => { const par = parOf(k); const key = k + ':' + par.join(','); return (S.calc[key] ||= calc(k, par, S)); };
@@ -235,9 +246,9 @@ export function mountChart(root, o) {
     const p = per(); const N = S.t.length; if (p.max) return 0;
     if (p.days) { const days = []; for (let i = N - 1; i >= 0 && days.length <= p.days; i--) if (!days.length || S.day[i] !== days[days.length - 1]) days.push(S.day[i]);
       const want = days[Math.min(p.days, days.length) - 1]; const i0 = S.day.findIndex((d) => d >= want); return Math.max(0, i0); }
-    const last = new Date((S.t[N - 1] + S.off) * 1000); let cut;
-    if (p.ytd) cut = Date.UTC(last.getUTCFullYear(), 0, 1) / 1000 - S.off;
-    else { const d = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - p.months, last.getUTCDate())); cut = d.getTime() / 1000 - S.off; }
+    const off = S.O(S.t[N - 1]); const last = new Date((S.t[N - 1] + off) * 1000); let cut;
+    if (p.ytd) cut = Date.UTC(last.getUTCFullYear(), 0, 1) / 1000 - off;
+    else { const d = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - p.months, last.getUTCDate())); cut = d.getTime() / 1000 - off; }
     const i0 = S.t.findIndex((t) => t >= cut); return i0 < 0 ? 0 : i0;
   }
   let G = null; // geometri för senaste ritningen
@@ -261,15 +272,15 @@ export function mountChart(root, o) {
   const tOf = (fi) => { const tt = S.t, N = tt.length; if (fi <= 0) return tt[0] + fi * (tt[1] - tt[0]); if (fi >= N - 1) return tt[N - 1] + (fi - N + 1) * (tt[N - 1] - tt[N - 2]); const a = Math.floor(fi); return tt[a] + (fi - a) * (tt[a + 1] - tt[a]); };
 
   // ---------- Text ----------
-  const loc = (t) => new Date((t + (S?.off ?? 0)) * 1000);
+  const loc = (t) => new Date((t + (S ? S.O(t) : 0)) * 1000);
   const hm = (t) => { const d = loc(t); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
   const dayName = (d) => (EN ? DAYS_EN : DAYS)[d.getUTCDay()]; const monName = (d) => (EN ? MON_EN : MON)[d.getUTCMonth()];
   const fmtWhen = (t) => { const d = loc(t); const base = `${dayName(d)} ${d.getUTCDate()} ${monName(d)} ${d.getUTCFullYear()}`; return S.intra ? base + ' ' + hm(t) : st.per === 'MAX' && S.r === 'mo' ? `${monName(d)} ${d.getUTCFullYear()}` : base; };
   const pfmt = (v) => nf(v, Math.abs(v) < 10 ? 3 : Math.abs(v) < 1000 ? 2 : 1);
 
   // ---------- Ritning ----------
-  function draw() {
-    renderControls();
+  function draw(quick) {
+    if (!quick) renderControls(); ovl.hidden = true; lastI = -1;
     if (!S) { gBase.innerHTML = gMain.innerHTML = gDraw.innerHTML = gEv.innerHTML = gTag.innerHTML = gX.innerHTML = ''; $('.kc-panes').innerHTML = ''; return; }
     dims.W = Math.max(320, $('.kc-plot').clientWidth || 600);
     G = geo(); const { g0, g1, n, W, H, X, Y, lo, hi } = G;
@@ -286,7 +297,7 @@ export function mountChart(root, o) {
     for (let j = 0; j < want; j++) { const i = Math.round(g0 + (j / (want - 1)) * (n - 1)); if (!xs.includes(i)) xs.push(i); }
     const span = (S.t[g1] - S.t[g0]) / 86400;
     let xl = ''; for (const i of xs) { const t = S.t[i]; const d = loc(t); const x = Math.min(W - 30, Math.max(30, X(i)));
-      const lab = S.intra ? (span < 1.2 ? hm(t) : `${dayName(d)} ${d.getUTCDate()} ${hm(t)}`) : span < 200 ? `${d.getUTCDate()} ${monName(d)}` : `${monName(d)} ${String(d.getUTCFullYear()).slice(2)}`;
+      const lab = S.intra && span < 1.2 ? hm(t) : S.intra && span < 15 ? `${dayName(d)} ${d.getUTCDate()} ${hm(t)}` : span < 200 ? `${d.getUTCDate()} ${monName(d)}` : `${monName(d)} ${String(d.getUTCFullYear()).slice(2)}`;
       xl += `<line class="kc-vgrid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${H}"/><text class="kc-axt" x="${x.toFixed(1)}" y="${H + 16}" text-anchor="middle">${esc(lab)}</text>`; }
     gBase.innerHTML = b; gX.innerHTML = `<line class="kc-axis" x1="0" x2="${W}" y1="${H}" y2="${H}"/><line class="kc-axis" x1="${W}" x2="${W}" y1="0" y2="${H}"/>` + xl;
     // Kursen
@@ -488,17 +499,20 @@ export function mountChart(root, o) {
   const atPoint = (e) => { const [x, y] = svgXY(e); const fi = Math.max(0, Math.min(S.t.length - 1, Math.round(G.I(Math.min(x, G.W))))); let v = G.P(y);
     if (st.magnet && pro && TOOLS[st.tool].n !== 0) { const c = [S.o[fi], S.h[fi], S.l[fi], S.c[fi]]; const near = c.reduce((a, b) => (Math.abs(G.Y(b) - y) < Math.abs(G.Y(a) - y) ? b : a)); if (Math.abs(G.Y(near) - y) < 30) v = near; }
     return { x, y, i: fi, t: TOOLS[st.tool].n !== 0 && pro ? tOf(G.I(Math.min(x, G.W))) : S.t[fi], v }; };
-  let raf = 0; let lastE = null;
+  let raf = 0; let lastE = null; let lastI = -1;
+  const ovl = $('.kc-ovl'), vl = $('.kc-vl'), hl = $('.kc-hl'), yl = $('.kc-yl');
   const cross = () => { raf = 0; const e = lastE; if (!e || !S) return;
     const p = atPoint(e); if (p.x > G.W || p.y > G.H || p.x < 0 || p.y < 0) { hideCross(); return; }
     st.hover = p; const x = G.X(p.i).toFixed(1); const y = p.y.toFixed(1);
-    let c = svg.querySelector('.kc-cross'); if (!c) { c = document.createElementNS(NS, 'g'); c.setAttribute('class', 'kc-cross'); svg.insertBefore(c, svg.querySelector('.kc-hit')); }
-    c.innerHTML = `<line x1="${x}" x2="${x}" y1="0" y2="${G.H}"/><line x1="0" x2="${G.W}" y1="${y}" y2="${y}"/><rect x="${G.W + 2}" y="${(p.y - 10).toFixed(1)}" width="${AXW - 4}" height="20" rx="4"/><text x="${G.W + AXW / 2}" y="${(p.y + 4).toFixed(1)}" text-anchor="middle">${pfmt(p.v)}</text>`;
-    root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
-    readout(p.i);
+    // Hårkorset ligger i ett eget lager ovanpå och flyttas bara, så att diagrammet under inte ritas om
+    if (ovl.hidden) { ovl.hidden = false; vl.style.height = G.H + 'px'; hl.style.width = G.W + 'px'; yl.style.left = (G.W + 2) + 'px'; yl.style.width = (AXW - 4) + 'px'; }
+    vl.style.transform = `translateX(${x}px)`; hl.style.transform = yl.style.transform = `translateY(${y}px)`; yl.textContent = pfmt(p.v);
+    if (p.i !== lastI) { lastI = p.i;
+      root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
+      readout(p.i); }
     const evs = evAt.get(p.i); if (evs?.length) { tip.hidden = false; tip.innerHTML = evs.map((ev) => `<div><b style="color:${EVK[ev.k].col}">${esc(ev.text)}</b>${ev.sub ? `<span>${esc(ev.sub)}</span>` : ''}</div>`).join(''); const left = +x > G.W - 260 ? +x - 250 : +x + 14; tip.style.left = left + 'px'; tip.style.top = '8px'; } else tip.hidden = true;
     if (pro && (st.pending.length || st.drag)) drawDrawings(); };
-  const hideCross = () => { st.hover = null; svg.querySelector('.kc-cross')?.remove(); tip.hidden = true; root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', -10); l.setAttribute('x2', -10); }); if (S) readout(null); if (st.pending.length) drawDrawings(); };
+  const hideCross = () => { st.hover = null; lastI = -1; ovl.hidden = true; tip.hidden = true; root.querySelectorAll('.kc-pcross').forEach((l) => { l.setAttribute('x1', -10); l.setAttribute('x2', -10); }); if (S) readout(null); if (st.pending.length) drawDrawings(); };
   let moveDr = null;
   svg.addEventListener('pointermove', (e) => {
     if (!S) return;
@@ -513,7 +527,7 @@ export function mountChart(root, o) {
     lastE = e; if (!raf) raf = requestAnimationFrame(cross);
   });
   svg.addEventListener('pointerleave', () => { if (!st.ax && !moveDr) hideCross(); });
-  let pendingDraw = 0; const schedule = () => { if (!pendingDraw) pendingDraw = requestAnimationFrame(() => { pendingDraw = 0; draw(); }); };
+  let pendingDraw = 0; const schedule = () => { if (!pendingDraw) pendingDraw = requestAnimationFrame(() => { pendingDraw = 0; draw(true); }); };
   svg.addEventListener('pointerdown', (e) => {
     if (!S || e.button > 0) return; const [x, y] = svgXY(e); closeMenus(); if (pro) root.focus({ preventScroll: true });
     if (e.target.classList.contains('kc-hit-y')) { svg.setPointerCapture(e.pointerId); st.ax = { m: 'y', sy: y, s0: st.yAuto ? 1 : st.yScale, sh0: st.yAuto ? 0 : st.yShift }; return; }
